@@ -1,19 +1,16 @@
 import { SITE_ACCESS } from './overlay.js';
 
-// Asking for access to websites. Dia never shows the browser's permission
-// prompt for this and never answers the request, so a request that has not
-// settled after `wait` ms is reported as 'no-prompt' and the caller offers the
-// browser's own extension page instead.
-export async function requestAccess(api = chrome, wait = 6000) {
-  let timer;
-  const silent = new Promise((resolve) => {
-    timer = setTimeout(() => resolve('no-prompt'), wait);
-  });
-  const asked = Promise.resolve()
-    .then(() => api.permissions.request(SITE_ACCESS))
-    .then((granted) => (granted ? 'granted' : 'denied'), () => 'no-prompt');
+// Asking for access to websites. Resolves 'granted' or 'denied' once the
+// browser answers, or 'no-prompt' if the request fails outright. Dia never
+// answers a request made from the palette's small window, so if no answer has
+// come after `wait` ms, `onSlow` runs (the caller can say what to do if no prompt
+// showed), but the request keeps waiting: a prompt may still be up.
+export async function requestAccess(api = chrome, wait = 6000, onSlow = () => {}) {
+  const timer = setTimeout(onSlow, wait);
   try {
-    return await Promise.race([asked, silent]);
+    return (await api.permissions.request(SITE_ACCESS)) ? 'granted' : 'denied';
+  } catch {
+    return 'no-prompt';
   } finally {
     clearTimeout(timer);
   }

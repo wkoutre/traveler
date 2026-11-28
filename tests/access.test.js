@@ -18,10 +18,18 @@ test('asks for websites only', async () => {
   assert.deepEqual(asked, { origins: ['http://*/*', 'https://*/*'] });
 });
 
-test('a request the browser never answers (Dia shows no prompt) reports no-prompt', async () => {
-  const started = Date.now();
-  assert.equal(await requestAccess(api(() => new Promise(() => {})), 50), 'no-prompt');
-  assert.ok(Date.now() - started < 1000);
+test('a slow answer calls onSlow but still waits for the real answer', async () => {
+  let slow = false;
+  const late = () => new Promise((resolve) => setTimeout(() => resolve(true), 120));
+  assert.equal(await requestAccess(api(late), 30, () => (slow = true)), 'granted');
+  assert.equal(slow, true, 'the hint showed while the prompt was still up');
+});
+
+test('a fast answer never calls onSlow', async () => {
+  let slow = false;
+  await requestAccess(api(async () => false), 50, () => (slow = true));
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(slow, false);
 });
 
 test('a request that throws also sends the user to the manual route', async () => {

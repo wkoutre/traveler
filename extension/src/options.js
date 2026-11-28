@@ -77,8 +77,13 @@ async function renderAccess(message) {
 function wireAccess() {
   $('access-allow').addEventListener('click', async () => {
     $('access-status').textContent = 'Waiting for the browser’s prompt…';
-    const result = await requestAccess();
-    if (result === 'no-prompt') $('access-manual').hidden = false;
+    $('access-manual').hidden = true;
+    // The hint shows if no answer has come after a while, and goes away again
+    // if a prompt was up after all and the user answered it.
+    const result = await requestAccess(chrome, 6000, () => {
+      $('access-manual').hidden = false;
+    });
+    $('access-manual').hidden = result !== 'no-prompt';
     await renderAccess(
       result === 'granted'
         ? 'Allowed. Press the shortcut on any website and the palette opens over the page.'

@@ -14,6 +14,16 @@ OUT="$PWD/dist/traveler-${VERSION}.zip"
 echo "Running tests..."
 npm test
 
+# What changed in each release, read from git history (scripts/gen-changelog.py)
+# into extension/src/changelog.json, which the options page's Changelog shows.
+# The publish workflow sets TRAVELER_CHANGELOG_REQUIRED=1 so a release without
+# its own entry (a clone without tags) fails instead of shipping a stale list.
+if [ "${TRAVELER_CHANGELOG_REQUIRED:-}" = "1" ]; then
+  python3 scripts/gen-changelog.py --require "$VERSION" --out extension/src/changelog.json
+else
+  python3 scripts/gen-changelog.py --out extension/src/changelog.json || echo "No changelog written; the options page will say so."
+fi
+
 echo "Packaging dist/traveler-${VERSION}.zip ..."
 mkdir -p dist
 rm -f "$OUT"

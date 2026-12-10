@@ -691,6 +691,10 @@ function paletteCommands() {
     action('palette.options', 'Traveler options', 'gear', 'settings preferences palette cmdk', {
       run: () => chrome.runtime.openOptionsPage(),
     }),
+    action('palette.changelog', "What's new in Traveler", 'clock', 'changelog release notes updates version history new', {
+      subtitle: 'Every release and what it changed',
+      run: () => openTab({ url: chrome.runtime.getURL('src/options.html#changelog') }),
+    }),
     action('palette.shortcut', 'Change the palette shortcut', 'gear', 'keyboard hotkey rebind cmd+k key', {
       run: () => openTab({ url: 'chrome://extensions/shortcuts' }),
     }),

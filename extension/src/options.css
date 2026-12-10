@@ -75,3 +75,23 @@ kbd {
   border-radius: var(--radius-kbd);
   box-shadow: inset 0 0 0 1px var(--kbd-border);
 }
+
+/* Changelog section (changelog.js). */
+.changelog { display: flex; flex-direction: column; gap: 16px; }
+.cl-release + .cl-release { padding-top: 16px; border-top: 1px solid var(--border); }
+.cl-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.cl-version { margin: 0; font-size: var(--row-size); font-weight: 600; }
+.cl-date { font-size: var(--sub-size); color: var(--text-3); }
+.cl-badge {
+  font-size: var(--sub-size); font-weight: 600; padding: 1px 8px;
+  border-radius: var(--radius-pill); background: var(--pill-bg-on); color: var(--pill-text-on);
+}
+.cl-changes { list-style: none; margin: 6px 0 0; padding: 0; }
+.cl-change, .cl-quiet {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  padding: 3px 0; font-size: var(--row-size); line-height: 22px; color: var(--text);
+}
+.cl-quiet { color: var(--text-2); }
+.cl-pr { flex: none; font-size: var(--sub-size); color: var(--accent); text-decoration: none; }
+.cl-pr:hover { text-decoration: underline; }
+.cl-more { align-self: flex-start; }

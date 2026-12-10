@@ -1,6 +1,7 @@
 import { THEMES, APPEARANCES, openTab, themeId } from './catalog.js';
 import { detailsUrl, hasAccess, requestAccess } from './access.js';
 import { SITE_ACCESS } from './overlay.js';
+import { render as renderChangelog } from './changelog.js';
 
 function readPrefs() {
   try {
@@ -101,5 +102,18 @@ function wireAccess() {
   renderAccess();
 }
 
+// The changelog the store zip carries (src/changelog.json, written from git
+// history by release.sh). A plain checkout has none; the section says so.
+async function showChangelog() {
+  const log = await fetch(chrome.runtime.getURL('src/changelog.json'))
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+  renderChangelog($('changelog-list'), log, chrome.runtime.getManifest().version, 'https://github.com/wkoutre/traveler/releases');
+  // Opened at #changelog (the palette's "What's new" row): the list filled
+  // in after the page scrolled, so scroll again.
+  if (location.hash === '#changelog') $('changelog').scrollIntoView();
+}
+
 wireAccess();
 start();
+showChangelog();

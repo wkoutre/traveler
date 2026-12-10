@@ -23,6 +23,10 @@ Traveler (repo formerly `cmdk-chrome`) is a Cmd+K command palette for Chrome: MV
 - In `catalog.js` and `palette.js`, open tabs with `openTab()`, never `chrome.tabs.create` directly. In `catalog.js`, scope tab queries with `windowId: c.tab.windowId`, never `currentWindow`. In the palette's own window the "current" window is the palette; `activeTab()` in `palette.js` is the one place that resolves which tab the user meant.
 - No network requests, no remote code, no `innerHTML` with page or user data.
 
+## Changelog
+
+The options page's Changelog section, the palette's "What's new in Traveler" and each GitHub Release's notes are one list, and nobody writes it. `scripts/gen-changelog.py` reads it from git history: a release is a `vX.Y.Z` tag (the publish workflow's bump makes it), and its changes are the squash commits since the tag before, minus the bot's `Release vX.Y.Z` bumps, Dependabot, and commits that touch none of the publish workflow's push `paths`. `release.sh` writes `extension/src/changelog.json` into the zip (gitignored; `npm run changelog` makes one locally), and the `release-notes` job posts the entry as the GitHub Release. So the PR title is the line: write it for someone who uses Traveler. When squash-merging, `Changelog: <line>` in the message replaces it and `Changelog: none` leaves it out. Never add a CHANGELOG file.
+
 ## Tests
 
 `npm test` for unit tests; `cd e2e && node run.mjs` for the real browser. Write the failing test first for a behavior change.

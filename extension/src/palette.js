@@ -5,6 +5,7 @@ import { icon } from './icons.js';
 import { commandTab } from './origin.js';
 import { hasAccess } from './access.js';
 import { browserName, chromeSpelling, cleanVisited, rememberPages, settingsSearchUrl, visitedPages } from './browser.js';
+import { createForward, navDirection } from './history.js';
 import { clampPanel, panelFractions, panelSpot, windowOffset, windowSpot } from './position.js';
 
 const surface = document.documentElement.dataset.surface || 'tab';
@@ -711,7 +712,10 @@ function applyPrefs(prefs) {
   root.dataset.mode = dark ? 'dark' : 'light';
 }
 
-async function pushPage(item) {
+// Pages Back left, for Forward (history.js).
+const forward = createForward();
+
+async function pushPage(item, { fromForward = false } = {}) {
   let items;
   try {
     items = await item.children(ctx);
@@ -720,6 +724,7 @@ async function pushPage(item) {
     return false;
   }
   state.stack.push({ title: item.title, items, source: item });
+  if (!fromForward) forward.clear();
   els.input.value = '';
   renderCrumbs();
   renderScopes();
@@ -769,6 +774,7 @@ async function runRow(row) {
   if (result?.pop) return popPage(result.message);
   if (result?.reset) {
     state.stack = [];
+    forward.clear();
     els.input.value = '';
     renderCrumbs();
     renderScopes();
@@ -786,6 +792,26 @@ async function runRow(row) {
   close();
 }
 
+// Back to the page before, as Escape and Backspace in an empty field do;
+// Forward opens it again. A page an action closed by itself (a confirm that
+// ran) is not offered again.
+function goBack() {
+  if (!state.stack.length) return false;
+  forward.left(state.stack.at(-1).source);
+  popPage();
+  return true;
+}
+
+function goForward() {
+  const page = forward.next();
+  if (page) pushPage(page, { fromForward: true });
+  return Boolean(page);
+}
+
+function go(direction) {
+  return direction === 'back' ? goBack() : goForward();
+}
+
 async function closeTabRow(row) {
   if (row?.item.kind !== 'tab') return;
   await chrome.tabs.remove(row.item.tabId);
@@ -800,6 +826,13 @@ async function closeTabRow(row) {
 
 function onKeydown(event) {
   const mod = event.metaKey || event.ctrlKey;
+  const direction = navDirection(event);
+  if (direction) {
+    // Never the browser's own Back: in the overlay that would leave the page behind.
+    event.preventDefault();
+    go(direction);
+    return;
+  }
   switch (event.key) {
     case 'ArrowDown':
       event.preventDefault();
@@ -821,8 +854,7 @@ function onKeydown(event) {
       break;
     case 'Escape':
       event.preventDefault();
-      if (state.stack.length) popPage();
-      else close();
+      if (!goBack()) close();
       break;
     case 'Tab': {
       event.preventDefault();
@@ -838,7 +870,7 @@ function onKeydown(event) {
         closeTabRow(state.rows[state.active]);
       } else if (!els.input.value && state.stack.length) {
         event.preventDefault();
-        popPage();
+        goBack();
       }
       break;
     default:
@@ -848,6 +880,17 @@ function onKeydown(event) {
 function wire() {
   els.input.addEventListener('input', refresh);
   document.addEventListener('keydown', onKeydown);
+  // A mouse's side buttons. Chrome goes Back or Forward in the frame's or
+  // tab's history on the release unless the page cancels it, so both the
+  // press and the release are cancelled and only the release acts.
+  for (const type of ['mousedown', 'mouseup']) {
+    document.addEventListener(type, (event) => {
+      const direction = navDirection(event);
+      if (!direction) return;
+      event.preventDefault();
+      if (type === 'mouseup') go(direction);
+    });
+  }
   // Only a pointer that really moves picks a row. A window or overlay that opens
   // under a resting pointer gets a mousemove too, which used to move the
   // selection off the top row, so Enter ran whatever sat under the mouse.

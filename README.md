@@ -29,7 +29,8 @@ From the Chrome Web Store (coming soon), or from source:
 | Enter | Run the highlighted row, or open its page of choices |
 | Tab, Shift+Tab | Switch scope: All, Tabs, Actions, Settings, Bookmarks, History |
 | Cmd+Backspace | Close the highlighted tab |
-| Backspace on an empty field, Esc | Go back one page; Esc at the root closes |
+| Backspace on an empty field, Esc, Cmd+[, mouse back button | Go back one page; Esc at the root closes |
+| Cmd+], mouse forward button | Open again the page you went back from |
 | Drag the search row, or Option-drag anywhere | Move the palette |
 
 On pages the browser does not let extensions touch (`chrome://` pages, the Web Store, the PDF viewer) the palette opens in a small window of its own, centered over the browser window, instead of an overlay. That window closes on Esc, on a second press of the shortcut, or when it loses focus. Clicking the toolbar icon opens the same palette as a popup.

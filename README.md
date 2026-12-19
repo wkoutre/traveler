@@ -2,7 +2,10 @@
 
 # Traveler
 
+[![Chrome Web Store](https://img.shields.io/chrome-web-store/v/ahnbjljinfihjbhdipnfkmhcljdimabp?label=Chrome%20Web%20Store)](https://chromewebstore.google.com/detail/ahnbjljinfihjbhdipnfkmhcljdimabp)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+**[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/ahnbjljinfihjbhdipnfkmhcljdimabp)** (free)
 
 **Get anywhere in Chrome from the keyboard.** Press Cmd+K (Ctrl+K on Windows and Linux) on any page to search open tabs, bookmarks, history and recently closed tabs, open any Chrome settings page, and run browser actions without touching the mouse.
 
@@ -14,7 +17,9 @@ Traveler is part of an open-source suite of keyboard-first Chrome extensions, al
 
 ## Install
 
-From the Chrome Web Store (coming soon), or from source:
+**[Add Traveler to Chrome](https://chromewebstore.google.com/detail/ahnbjljinfihjbhdipnfkmhcljdimabp)**. Free. Then press Cmd+K (see step 3 below if Chrome did not assign it).
+
+From source:
 
 1. Open `chrome://extensions` and turn on Developer mode.
 2. Choose "Load unpacked" and select the `extension/` folder.
@@ -99,7 +104,7 @@ Chrome grants `activeTab` only on a real key press, which automation cannot send
 
 ## First Chrome Web Store upload
 
-The Web Store dashboard only works by hand (Chrome blocks extensions and automation from its pages), so the first listing is created manually. After that, CI uploads every release (see Release below). Every field to paste is in [STORE_LISTING.md](STORE_LISTING.md).
+Done on 2026-11-21: the listing is live at <https://chromewebstore.google.com/detail/ahnbjljinfihjbhdipnfkmhcljdimabp>. This section stays as the record of how it was set up. The Web Store dashboard only works by hand (Chrome blocks extensions and automation from its pages), so the first listing was created manually. After that, CI uploads every release (see Release below). Every field to paste is in [STORE_LISTING.md](STORE_LISTING.md).
 
 The paths below assume this repo is cloned at `/Volumes/Storage/Projects/traveler`. Elsewhere, use the repo-relative path.
 

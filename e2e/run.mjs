@@ -48,14 +48,14 @@ function startServer() {
         "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'none'",
       );
     }
-    res.end(`<!doctype html><title>Test page ${req.url}</title>
+    res.end(`<!doctype html><title>Test page ${req.url.replace(/[<>&"']/g, '')}</title>
       <body style="margin:0;font:16px/1.5 -apple-system,sans-serif;background:${req.url.includes('dark') ? '#111;color:#eee' : '#fff'}">
       <main style="max-width:720px;margin:48px auto;padding:0 24px">
       <h1>Quarterly planning notes</h1><input id="field" placeholder="A field on the page">
       ${'<p>Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.</p>'.repeat(8)}
       </main>`);
   });
-  return new Promise((resolve) => server.listen(0, () => resolve(server)));
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
 async function launch(extensionDir, opts = {}) {

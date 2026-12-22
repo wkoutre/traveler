@@ -53,7 +53,7 @@ const server = http.createServer((req, res) => {
 // this machine below), so the screenshots show tidy addresses, not localhost.
 // Port 80 needs root or a capability; set SHOTS_PORT to use another.
 const PORT = Number(process.env.SHOTS_PORT || 80);
-await new Promise((r) => server.listen(PORT, r));
+await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
 const HOST = { flights: 'flights.example', hotel: 'stays.example', map: 'maps.example', docs: 'docs.example', standup: 'docs.example' };
 const url = (key) => `http://${HOST[key] || 'fieldnotes.example'}${PORT === 80 ? '' : `:${PORT}`}/${key}`;
 

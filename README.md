@@ -91,7 +91,7 @@ The themes name their fonts (Inter, Basel Grotesk) but ship no font files, so ea
 
 ## Develop
 
-Pull requests and issues are welcome at <https://github.com/wkoutre/traveler/issues>.
+Report bugs and suggest ideas at <https://github.com/wkoutre/traveler/issues>.
 
 ```sh
 npm test                      # unit tests, Node only

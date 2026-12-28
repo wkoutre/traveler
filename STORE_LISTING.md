@@ -7,10 +7,10 @@ Store search weighs the name most, then the summary, then the description. Name 
 ## Store listing tab
 
 - **Name** (75 max, 63 used): Traveler: Command Palette for Chrome Tabs, Bookmarks & Settings
-- **Summary** (132 max, 129 used): Press Cmd+K to search tabs, bookmarks, history and every Chrome setting, and run browser actions. Free, open source, no tracking.
+- **Summary** (132 max, 130 used): Press Cmd+K (Windows, Linux: Ctrl+Shift+K) to search tabs, bookmarks, history and Chrome settings. Free, open source, no tracking.
 - **Description:**
 
-  > Traveler gets you anywhere in Chrome from the keyboard. Press Cmd+K (Ctrl+K on Windows and Linux) on any page, type a few letters, press Enter.
+  > Traveler gets you anywhere in Chrome from the keyboard. Press Cmd+K (Ctrl+Shift+K on Windows and Linux) on any page, type a few letters, press Enter.
   >
   > WHAT YOU CAN DO
   > • Switch to any open tab, in any window, by typing part of its title or address.
@@ -36,7 +36,7 @@ Store search weighs the name most, then the summary, then the description. Name 
   >
   > Found a bug or want a command? Open an issue at github.com/wkoutre/traveler/issues.
   >
-  > Tip: if Cmd+K is already taken by another extension, set your own shortcut at chrome://extensions/shortcuts (or run "Change the palette shortcut" from the palette).
+  > Tip: if the shortcut is already taken by another extension, set your own shortcut at chrome://extensions/shortcuts (or run "Change the palette shortcut" from the palette).
 
 - **Category:** Productivity: Tools (Workflow & Planning also fits).
 - **Language:** English

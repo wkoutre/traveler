@@ -7,7 +7,7 @@
 
 **[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/ahnbjljinfihjbhdipnfkmhcljdimabp)** (free)
 
-**Get anywhere in Chrome from the keyboard.** Press Cmd+K (Ctrl+K on Windows and Linux) on any page to search open tabs, bookmarks, history and recently closed tabs, open any Chrome settings page, and run browser actions without touching the mouse.
+**Get anywhere in Chrome from the keyboard.** Press Cmd+K (Ctrl+Shift+K on Windows and Linux) on any page to search open tabs, bookmarks, history and recently closed tabs, open any Chrome settings page, and run browser actions without touching the mouse.
 
 - **Free and open source.** MIT licensed. The code that runs is the code in this repo: plain JavaScript, Manifest V3, no dependencies, no build step.
 - **Private by design.** No servers, no analytics, no network requests of its own. See [PRIVACY.md](PRIVACY.md).
@@ -17,23 +17,23 @@ Traveler is part of an open-source suite of keyboard-first Chrome extensions, al
 
 ## Install
 
-**[Add Traveler to Chrome](https://chromewebstore.google.com/detail/ahnbjljinfihjbhdipnfkmhcljdimabp)**. Free. Then press Cmd+K (see step 3 below if Chrome did not assign it).
+**[Add Traveler to Chrome](https://chromewebstore.google.com/detail/ahnbjljinfihjbhdipnfkmhcljdimabp)**. Free. Then press Cmd+K, or Ctrl+Shift+K on Windows and Linux (see step 3 below if Chrome did not assign it).
 
 From source:
 
 1. Open `chrome://extensions` and turn on Developer mode.
 2. Choose "Load unpacked" and select the `extension/` folder.
-3. Press Cmd+K. To use a different shortcut, or if Chrome did not assign this one because another extension holds it, set it at `chrome://extensions/shortcuts` (the palette's "Change the palette shortcut" command opens that page). Chrome gives extensions no way to set their own shortcut.
+3. Press Cmd+K (Ctrl+Shift+K on Windows and Linux, where Chrome keeps Ctrl+K for its own address bar). To use a different shortcut, or if Chrome did not assign this one because another extension holds it, set it at `chrome://extensions/shortcuts` (the palette's "Change the palette shortcut" command opens that page, and with no shortcut set the palette's first row does). Chrome gives extensions no way to set their own shortcut.
 
 ## Use
 
 | Key | Does |
 |---|---|
-| Cmd+K | Open or close the palette |
+| Cmd+K, or Ctrl+Shift+K on Windows and Linux | Open or close the palette |
 | Up, Down, Ctrl+N, Ctrl+P | Move |
 | Enter | Run the highlighted row, or open its page of choices |
 | Tab, Shift+Tab | Switch scope: All, Tabs, Actions, Settings, Bookmarks, History |
-| Cmd+Backspace | Close the highlighted tab |
+| Cmd+Backspace (Mac) | Close the highlighted tab |
 | Backspace on an empty field, Esc, Cmd+[, mouse back button | Go back one page; Esc at the root closes |
 | Cmd+], mouse forward button | Open again the page you went back from |
 | Drag the search row, or Option-drag anywhere | Move the palette |

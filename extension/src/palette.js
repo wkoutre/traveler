@@ -56,12 +56,16 @@ const state = {
   stack: [], // nested pages: { title, items }
   rows: [], // rendered rows: { item, positions }
   active: 0,
+  chosen: false, // the person moved the highlight themselves since the last search
+  starting: null, // tabs and the rest still loading, right after the palette opens
+  pending: null, // bookmarks and history still on their way for the current search
   tab: null,
   tabs: [],
   closed: [],
   reading: [],
   visited: [], // internal pages (brave://, edge://, ...) seen open, see browser.js
   commands: buildCommands(),
+  unset: null, // the "set a shortcut" row, when Chrome assigned none
   access: null, // the "allow access to websites" row, when this browser needs it
   searchSeq: 0,
 };
@@ -202,6 +206,21 @@ async function accessItem(tab) {
   };
 }
 
+// Chrome drops the suggested shortcut when another extension holds it, and gives
+// extensions no way to set one. Without it the toolbar icon is the only way in.
+function shortcutItem() {
+  return {
+    id: 'traveler.shortcut',
+    kind: 'action',
+    section: 'Finish setting up',
+    title: 'Set a keyboard shortcut for Traveler',
+    subtitle: `${BROWSER_NAME || 'The browser'} did not assign one`,
+    keywords: 'keyboard hotkey key bind shortcut',
+    icon: 'gear',
+    run: () => openTab({ url: 'chrome://extensions/shortcuts' }),
+  };
+}
+
 async function activeTab() {
   if (surface !== 'window') return (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
   ownTabId ??= (await chrome.tabs.getCurrent())?.id ?? null;
@@ -247,7 +266,7 @@ async function loadContext() {
 }
 
 function localItems() {
-  return [...(state.access ? [state.access] : []), ...state.tabs, ...state.commands, ...PAGES, ...state.visited, ...state.closed, ...state.reading];
+  return [...(state.access ? [state.access] : []), ...(state.unset ? [state.unset] : []), ...state.tabs, ...state.commands, ...PAGES, ...state.visited, ...state.closed, ...state.reading];
 }
 
 function inScope(item) {
@@ -303,6 +322,8 @@ function dedupe(rows) {
 function refresh() {
   const query = els.input.value.trim();
   const seq = ++state.searchSeq;
+  state.chosen = false;
+  state.pending = null;
   const page = state.stack.at(-1);
   if (page) {
     setRows(rank(query, page.items));
@@ -322,12 +343,22 @@ function refresh() {
   const learnedOrder = (rows) => arrange(dedupe(rows), learned, query, Date.now());
   setRows([...head, ...learnedOrder(localRows), ...tail]);
   // Bookmarks and history come from Chrome's own indexes, asynchronously.
-  remoteItems(query).then((remote) => {
+  state.pending = remoteItems(query).then((remote) => {
     if (seq !== state.searchSeq) return;
-    const activeId = state.rows[state.active]?.item.id;
+    state.pending = null;
+    // The highlight stays on the row it was on, so nothing moves under a
+    // finger about to press Enter. A web or settings search is only the last
+    // resort: unless it was chosen, a real match takes the highlight from it.
+    const activeId = onLastResort() ? undefined : state.rows[state.active]?.item.id;
     const merged = learnedOrder([...localRows, ...rank(query, remote, bias)].sort((a, b) => b.score - a.score));
     setRows([...head, ...merged, ...tail], activeId);
   });
+}
+
+// No real match is highlighted, and nobody picked the row that is.
+function onLastResort() {
+  const id = state.rows[state.active]?.item.id;
+  return !state.chosen && (!id || id === 'web:search' || id === 'settings:search');
 }
 
 function emptyRows(local) {
@@ -338,6 +369,7 @@ function emptyRows(local) {
     const settings = PAGES.slice(0, 1);
     return [
       ...(state.access ? [{ item: state.access, positions: [], section: state.access.section }] : []),
+      ...(state.unset ? [{ item: state.unset, positions: [], section: state.unset.section }] : []),
       ...tabs.map((item) => ({ item, positions: [], section: 'Recent tabs' })),
       ...suggested.map((item) => ({ item, positions: [], section: 'Suggested' })),
       ...settings.map((item) => ({ item, positions: [], section: 'Suggested' })),
@@ -460,6 +492,12 @@ function setActive(index, scroll = true) {
   els.input.setAttribute('aria-activedescendant', el.id);
   if (scroll) el.scrollIntoView({ block: 'nearest' });
   else if (state.active === 0) els.list.scrollTop = 0;
+}
+
+// A move of the highlight by the person, which later results must not undo.
+function choose(index, scroll) {
+  state.chosen = true;
+  setActive(index, scroll);
 }
 
 function renderScopes() {
@@ -812,20 +850,38 @@ function go(direction) {
   return direction === 'back' ? goBack() : goForward();
 }
 
+// Enter. Pressed on typed text before tabs (while the palette starts), bookmarks
+// and history are in, with no real match yet, it waits for them instead of
+// running the last resort. Changing the text, scope or page cancels it.
+let entering = false;
+async function runActive() {
+  if (entering) return;
+  const asked = () => JSON.stringify([els.input.value.trim(), state.scope, state.stack.length]);
+  const before = asked();
+  entering = true;
+  while (els.input.value.trim() && onLastResort() && (state.starting || state.pending)) {
+    await (state.starting || state.pending).catch(() => {});
+    if (asked() !== before) break;
+  }
+  entering = false;
+  if (asked() !== before) return;
+  await runRow(state.rows[state.active]);
+}
+
 async function closeTabRow(row) {
   if (row?.item.kind !== 'tab') return;
   await chrome.tabs.remove(row.item.tabId);
   const index = state.active;
   await loadContext();
   refresh();
-  setActive(Math.min(index, state.rows.length - 1));
+  const next = Math.min(index, state.rows.length - 1);
+  if (next > 0) choose(next);
   say('Tab closed');
 }
 
 // ---- Input --------------------------------------------------------------
 
 function onKeydown(event) {
-  const mod = event.metaKey || event.ctrlKey;
   const direction = navDirection(event);
   if (direction) {
     // Never the browser's own Back: in the overlay that would leave the page behind.
@@ -836,21 +892,21 @@ function onKeydown(event) {
   switch (event.key) {
     case 'ArrowDown':
       event.preventDefault();
-      setActive(state.active + 1);
+      choose(state.active + 1);
       break;
     case 'ArrowUp':
       event.preventDefault();
-      setActive(state.active - 1);
+      choose(state.active - 1);
       break;
     case 'n':
     case 'p':
       if (!event.ctrlKey) return;
       event.preventDefault();
-      setActive(state.active + (event.key === 'n' ? 1 : -1));
+      choose(state.active + (event.key === 'n' ? 1 : -1));
       break;
     case 'Enter':
       event.preventDefault();
-      runRow(state.rows[state.active]);
+      runActive();
       break;
     case 'Escape':
       event.preventDefault();
@@ -865,7 +921,8 @@ function onKeydown(event) {
       break;
     }
     case 'Backspace':
-      if (mod) {
+      // Cmd only: Ctrl+Backspace is the delete-a-word key on Windows and Linux.
+      if (event.metaKey) {
         event.preventDefault();
         closeTabRow(state.rows[state.active]);
       } else if (!els.input.value && state.stack.length) {
@@ -901,7 +958,7 @@ function wire() {
     pointer = at;
     if (!moved) return;
     const row = event.target.closest('.row');
-    if (row && Number(row.dataset.index) !== state.active) setActive(Number(row.dataset.index), false);
+    if (row && Number(row.dataset.index) !== state.active) choose(Number(row.dataset.index), false);
   });
   els.list.addEventListener('click', (event) => {
     const row = event.target.closest('.row');
@@ -944,18 +1001,29 @@ async function start() {
   els.panel.hidden = false;
   focusField();
   if (surface === 'window' && own.id) chrome.windows.update(own.id, { focused: true }).catch(() => {});
-  await loadContext();
-  // Show the shortcut as it is bound now, since it can be changed in Chrome.
-  const bound = (await chrome.commands.getAll()).find((c) => c.name === 'open-palette')?.shortcut;
-  const shortcut = state.commands.find((c) => c.id === 'palette.shortcut');
-  if (shortcut) shortcut.subtitle = bound ? `Now ${bound}` : 'Not set';
-  refresh();
+  state.starting = loadFirst();
+  try {
+    await state.starting;
+  } finally {
+    state.starting = null;
+  }
   // Storage is the source of truth; localStorage is only the pre-paint mirror.
   const { prefs } = await chrome.storage.local.get('prefs');
   if (prefs) {
     localStorage.setItem('prefs', JSON.stringify(prefs));
     applyPrefs(prefs);
   }
+}
+
+async function loadFirst() {
+  await loadContext();
+  // Show the shortcut as it is bound now, since it can be changed in Chrome.
+  const bound = (await chrome.commands.getAll()).find((c) => c.name === 'open-palette')?.shortcut;
+  const shortcut = state.commands.find((c) => c.id === 'palette.shortcut');
+  if (shortcut) shortcut.subtitle = bound ? `Now ${bound}` : 'Not set';
+  // The overlay and the window were just opened by the shortcut, so there is one.
+  state.unset = bound || surface === 'overlay' || surface === 'window' ? null : shortcutItem();
+  refresh();
 }
 
 start();

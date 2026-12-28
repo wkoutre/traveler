@@ -2,7 +2,7 @@
 
 Last updated: November 20, 2026
 
-Traveler is a Chrome extension that opens a command palette (Cmd+K, or Ctrl+K on Windows and Linux) for searching your tabs, bookmarks, history and Chrome settings and running browser actions.
+Traveler is a Chrome extension that opens a command palette (Cmd+K, or Ctrl+Shift+K on Windows and Linux) for searching your tabs, bookmarks, history and Chrome settings and running browser actions.
 
 ## What Traveler collects
 

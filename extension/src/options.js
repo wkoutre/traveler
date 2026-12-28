@@ -54,6 +54,8 @@ async function start() {
   const commands = await chrome.commands.getAll();
   const shortcut = commands.find((c) => c.name === 'open-palette')?.shortcut;
   if (shortcut) document.getElementById('shortcut').textContent = shortcut;
+  document.getElementById('shortcut-unset').hidden = Boolean(shortcut);
+  document.getElementById('change-shortcut').textContent = shortcut ? 'Change shortcut' : 'Set shortcut';
   document.getElementById('change-shortcut').addEventListener('click', () => {
     chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
   });

@@ -3,7 +3,7 @@
   "name": "Traveler: Command Palette for Chrome Tabs, Bookmarks & Settings",
   "short_name": "Traveler",
   "version": "0.1.10",
-  "description": "Press Cmd+K to search tabs, bookmarks, history and every Chrome setting, and run browser actions. Free, open source, no tracking.",
+  "description": "Press Cmd+K (Windows, Linux: Ctrl+Shift+K) to search tabs, bookmarks, history and Chrome settings. Free, open source, no tracking.",
   "minimum_chrome_version": "127",
   "icons": {
     "16": "icons/16.png",
@@ -48,7 +48,7 @@
   "commands": {
     "open-palette": {
       "suggested_key": {
-        "default": "Ctrl+K",
+        "default": "Ctrl+Shift+K",
         "mac": "Command+K"
       },
       "description": "Open the command palette"

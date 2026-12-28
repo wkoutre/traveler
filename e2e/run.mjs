@@ -346,13 +346,47 @@ async function uiSuite(server) {
   let frame = page.mainFrame();
   const count = () => sw.evaluate(async () => (await chrome.tabs.query({})).length);
 
+  // Chrome silently drops a suggested key it uses itself, so ask what it really assigned.
+  const assigned = await sw.evaluate(async () => (await chrome.commands.getAll()).find((c) => c.name === 'open-palette').shortcut);
+  check('Chrome assigns the suggested shortcut on install', assigned !== '', assigned || 'none');
+  check('with a shortcut assigned, the palette does not ask for one', !(await titles(frame)).includes('Set a keyboard shortcut for Traveler'));
+
   const sections = await page.$$eval('.section', (els) => els.map((e) => e.textContent));
   check('the empty state lists recent tabs and suggestions', sections.join() === 'Recent tabs,Suggested', sections.join());
 
   await type(page, frame, 'zebra');
   check('bookmarks are searched', (await titles(frame)).includes('Zebra crossing handbook'));
+  check('a match found only in bookmarks is highlighted, not the web search below it', (await activeTitle(frame)) === 'Zebra crossing handbook', await activeTitle(frame));
   await type(page, frame, 'quokka');
   check('history is searched', (await frame.$$eval('.row', (els) => els.some((e) => e.textContent.includes('quokka-facts')))));
+  check('a match found only in history is highlighted too', /quokka-facts/.test(await frame.$eval('.row[aria-selected="true"]', (e) => e.textContent)));
+
+  // Bookmarks answer a moment after the first list. Hold them back to press keys in that moment.
+  const hold = (ms) => page.evaluate((ms) => {
+    window.realSearch ??= chrome.bookmarks.search.bind(chrome.bookmarks);
+    chrome.bookmarks.search = async (q) => {
+      await new Promise((r) => setTimeout(r, ms));
+      return window.realSearch(q);
+    };
+  }, ms);
+  await hold(600);
+  await type(page, frame, 'zebra');
+  await page.keyboard.press('ArrowDown');
+  const chosen = await activeTitle(frame);
+  await sleep(700);
+  check('a row chosen with the arrows stays highlighted when bookmarks arrive', /settings for “zebra”$/.test(chosen) && (await activeTitle(frame)) === chosen, `${chosen} -> ${await activeTitle(frame)}`);
+  await type(page, frame, 'zebra');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter').catch(() => {}); // an impatient second press opens nothing twice
+  await sleep(1200);
+  const entered = await sw.evaluate(async () => (await chrome.tabs.query({})).map((t) => t.pendingUrl || t.url));
+  check('Enter pressed before bookmarks arrive opens the bookmark, once, and no web search', entered.filter((u) => u === 'https://example.com/zebra').length === 1 && !entered.some((u) => /[?&]q=zebra/.test(u)), entered.join(' '));
+  if (!page.isClosed()) await page.close();
+  page = await browser.newPage();
+  await page.goto(`chrome-extension://${id}/src/palette.html`);
+  await page.waitForSelector('.row');
+  frame = page.mainFrame();
+
   await type(page, frame, 'plain?two');
   check('open tabs are searched by URL', (await frame.$$eval('.row .tag', (els) => els[0]?.textContent)) === 'Tab');
   await type(page, frame, 'zzqqxx');
@@ -613,6 +647,14 @@ async function uiSuite(server) {
   // Tabs.
   await type(page, frame, 'plain?one');
   const n = await count();
+  // Ctrl+Backspace deletes a word on Windows and Linux; it must never close a tab.
+  await page.keyboard.down('Control');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.up('Control');
+  await sleep(300);
+  check('Ctrl+Backspace closes no tab', (await count()) === n, `${n} -> ${await count()} tabs`);
+  if (process.platform !== 'darwin') check('and deletes the last word', (await page.$eval('#input', (e) => e.value)) === 'plain?', await page.$eval('#input', (e) => e.value));
+  await type(page, frame, 'plain?one');
   await page.keyboard.down('Meta');
   await page.keyboard.press('Backspace');
   await page.keyboard.up('Meta');
@@ -658,6 +700,49 @@ async function uiSuite(server) {
   check('and, with Google as the default engine, the address carries the tag Chrome adds', /sourceid=chrome/.test(found.url || ''), JSON.stringify(found));
   check('and shows that tab', found.active === true, JSON.stringify(found));
   check('and closes the palette', searcher.isClosed());
+
+  // Typing and Enter while the palette is still loading the open tabs.
+  const early = await browser.newPage();
+  await early.evaluateOnNewDocument(() => {
+    if (!globalThis.chrome?.sessions) return;
+    const real = chrome.sessions.getRecentlyClosed.bind(chrome.sessions);
+    chrome.sessions.getRecentlyClosed = async (o) => {
+      await new Promise((r) => setTimeout(r, 1000));
+      return real(o);
+    };
+  });
+  await early.goto(`chrome-extension://${id}/src/palette.html`);
+  await early.waitForSelector('#panel:not([hidden])');
+  const beforeEarly = await count();
+  await early.keyboard.type('plain?two');
+  await early.keyboard.press('Enter');
+  await sleep(1800);
+  const landed = await sw.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].url);
+  check('Enter pressed while the palette is still loading goes to the matching tab, not a web search', landed.endsWith('/plain?two') && (await count()) === beforeEarly - 1, `${landed}, ${beforeEarly} -> ${await count()} tabs`);
+  if (!early.isClosed()) await early.close();
+
+  // Another extension can hold the key, and Chrome then assigns none.
+  const unset = await browser.newPage();
+  await unset.evaluateOnNewDocument(() => {
+    if (!globalThis.chrome?.commands) return;
+    const real = chrome.commands.getAll.bind(chrome.commands);
+    chrome.commands.getAll = async () => (await real()).map((c) => ({ ...c, shortcut: '' }));
+  });
+  await unset.goto(`chrome-extension://${id}/src/palette.html`);
+  await unset.waitForSelector('.row');
+  await sleep(250);
+  check('with no shortcut assigned, the palette leads with setting one', (await activeTitle(unset.mainFrame())) === 'Set a keyboard shortcut for Traveler', await activeTitle(unset.mainFrame()));
+  await unset.screenshot({ path: path.join(outDir, 'no-shortcut-palette.png') });
+  await unset.goto(`chrome-extension://${id}/src/options.html`);
+  await sleep(300);
+  check('and the options page says so', (await unset.$eval('#shortcut-unset', (e) => !e.hidden)) && (await unset.$eval('#shortcut', (e) => e.textContent)) === 'not set');
+  await unset.screenshot({ path: path.join(outDir, 'no-shortcut-options.png'), fullPage: true });
+  await unset.close();
+  const set = await browser.newPage();
+  await set.goto(`chrome-extension://${id}/src/options.html`);
+  await sleep(300);
+  check('with one assigned, the options page shows only the key', (await set.$eval('#shortcut-unset', (e) => e.hidden)) && (await set.$eval('#shortcut', (e) => e.textContent)) === assigned);
+  await set.close();
 
   const errors = await sw.evaluate(() => (chrome.runtime.lastError ? String(chrome.runtime.lastError.message) : ''));
   check('no extension errors were recorded', errors === '', errors);

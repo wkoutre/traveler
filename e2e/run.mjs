@@ -701,6 +701,26 @@ async function uiSuite(server) {
   check('and shows that tab', found.active === true, JSON.stringify(found));
   check('and closes the palette', searcher.isClosed());
 
+  // Typing and Enter while the palette is still loading the open tabs.
+  const early = await browser.newPage();
+  await early.evaluateOnNewDocument(() => {
+    if (!globalThis.chrome?.sessions) return;
+    const real = chrome.sessions.getRecentlyClosed.bind(chrome.sessions);
+    chrome.sessions.getRecentlyClosed = async (o) => {
+      await new Promise((r) => setTimeout(r, 1000));
+      return real(o);
+    };
+  });
+  await early.goto(`chrome-extension://${id}/src/palette.html`);
+  await early.waitForSelector('#panel:not([hidden])');
+  const beforeEarly = await count();
+  await early.keyboard.type('plain?two');
+  await early.keyboard.press('Enter');
+  await sleep(1800);
+  const landed = await sw.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].url);
+  check('Enter pressed while the palette is still loading goes to the matching tab, not a web search', landed.endsWith('/plain?two') && (await count()) === beforeEarly - 1, `${landed}, ${beforeEarly} -> ${await count()} tabs`);
+  if (!early.isClosed()) await early.close();
+
   // Another extension can hold the key, and Chrome then assigns none.
   const unset = await browser.newPage();
   await unset.evaluateOnNewDocument(() => {

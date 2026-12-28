@@ -57,6 +57,7 @@ const state = {
   rows: [], // rendered rows: { item, positions }
   active: 0,
   chosen: false, // the person moved the highlight themselves since the last search
+  starting: null, // tabs and the rest still loading, right after the palette opens
   pending: null, // bookmarks and history still on their way for the current search
   tab: null,
   tabs: [],
@@ -849,18 +850,21 @@ function go(direction) {
   return direction === 'back' ? goBack() : goForward();
 }
 
-// Enter. Pressed before bookmarks and history are in, with no real match yet,
-// it waits for them instead of running the last resort. Typing on cancels it.
+// Enter. Pressed on typed text before tabs (while the palette starts), bookmarks
+// and history are in, with no real match yet, it waits for them instead of
+// running the last resort. Changing the text, scope or page cancels it.
 let entering = false;
 async function runActive() {
   if (entering) return;
-  if (state.pending && onLastResort()) {
-    const seq = state.searchSeq;
-    entering = true;
-    await state.pending;
-    entering = false;
-    if (seq !== state.searchSeq) return;
+  const asked = () => JSON.stringify([els.input.value.trim(), state.scope, state.stack.length]);
+  const before = asked();
+  entering = true;
+  while (els.input.value.trim() && onLastResort() && (state.starting || state.pending)) {
+    await (state.starting || state.pending).catch(() => {});
+    if (asked() !== before) break;
   }
+  entering = false;
+  if (asked() !== before) return;
   await runRow(state.rows[state.active]);
 }
 
@@ -997,6 +1001,21 @@ async function start() {
   els.panel.hidden = false;
   focusField();
   if (surface === 'window' && own.id) chrome.windows.update(own.id, { focused: true }).catch(() => {});
+  state.starting = loadFirst();
+  try {
+    await state.starting;
+  } finally {
+    state.starting = null;
+  }
+  // Storage is the source of truth; localStorage is only the pre-paint mirror.
+  const { prefs } = await chrome.storage.local.get('prefs');
+  if (prefs) {
+    localStorage.setItem('prefs', JSON.stringify(prefs));
+    applyPrefs(prefs);
+  }
+}
+
+async function loadFirst() {
   await loadContext();
   // Show the shortcut as it is bound now, since it can be changed in Chrome.
   const bound = (await chrome.commands.getAll()).find((c) => c.name === 'open-palette')?.shortcut;
@@ -1005,12 +1024,6 @@ async function start() {
   // The overlay and the window were just opened by the shortcut, so there is one.
   state.unset = bound || surface === 'overlay' || surface === 'window' ? null : shortcutItem();
   refresh();
-  // Storage is the source of truth; localStorage is only the pre-paint mirror.
-  const { prefs } = await chrome.storage.local.get('prefs');
-  if (prefs) {
-    localStorage.setItem('prefs', JSON.stringify(prefs));
-    applyPrefs(prefs);
-  }
 }
 
 start();

@@ -39,6 +39,9 @@ function testCopy() {
   return dir;
 }
 
+// Pages the edges suite makes up, served by number: { title, csp?, style? }.
+const madePages = [];
+
 function startServer() {
   const server = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html');
@@ -48,11 +51,10 @@ function startServer() {
         "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'none'",
       );
     }
-    // ?csp=, ?style= and ?title= shape a page for the edges suite.
-    const query = new URL(req.url, 'http://x').searchParams;
-    if (query.has('csp')) res.setHeader('Content-Security-Policy', query.get('csp'));
-    if (query.has('title')) {
-      return res.end(`<!doctype html><title>${query.get('title')}</title><style>${query.get('style') || ''}</style>
+    const made = madePages[Number(req.url.match(/^\/made\/(\d+)$/)?.[1])];
+    if (made) {
+      if (made.csp) res.setHeader('Content-Security-Policy', made.csp);
+      return res.end(`<!doctype html><title>${made.title}</title><style>${made.style || ''}</style>
         <dialog id="modal"><input id="inmodal"></dialog><div id="video" style="background:#e8590c">A video</div><input id="field">`);
     }
     res.end(`<!doctype html><title>Test page ${req.url.replace(/[<>&"']/g, '')}</title>
@@ -946,7 +948,7 @@ async function edgesSuite(server) {
   const { browser, id } = await launch(testCopy(), { args: ['--screen-info={1920x1200}'], defaultViewport: ONE_TO_ONE });
   const sw = await worker(browser, id);
   const page = await browser.newPage();
-  const site = (title, params = {}) => `${base}/edge?${new URLSearchParams({ title, ...params })}`;
+  const site = (title, more = {}) => `${base}/made/${madePages.push({ title, ...more }) - 1}`;
   const popups = () => sw.evaluate(async () => (await chrome.windows.getAll()).filter((w) => w.type === 'popup').map((w) => w.id));
   const closePopups = async () => {
     for (const win of await popups()) await sw.evaluate((w) => chrome.windows.remove(w), win);

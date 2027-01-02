@@ -85,6 +85,6 @@ test('the palette wires the settings search row and remembered pages', () => {
   const source = readFileSync(new URL('../extension/src/palette.js', import.meta.url), 'utf8');
   assert.match(source, /items\.push\(settingsSearchItem\(query\)\)/);
   assert.match(source, /state\.scope === 'settings' \? \[settingsSearchItem\(query\)\]/);
-  assert.match(source, /\.\.\.PAGES, \.\.\.state\.visited/);
+  assert.match(source, /\.\.\.BROWSER_PAGES, \.\.\.state\.visited/);
   assert.match(source, /remove\(\['learned', 'visitedPages'\]\)/);
 });

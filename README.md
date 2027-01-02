@@ -30,15 +30,15 @@ From source:
 | Key | Does |
 |---|---|
 | Cmd+K, or Ctrl+Shift+K on Windows and Linux | Open or close the palette |
-| Up, Down, Ctrl+N, Ctrl+P | Move |
+| Up, Down (on a Mac also Ctrl+N, Ctrl+P) | Move |
 | Enter | Run the highlighted row, or open its page of choices |
 | Tab, Shift+Tab | Switch scope: All, Tabs, Actions, Settings, Bookmarks, History |
 | Cmd+Backspace (Mac) | Close the highlighted tab |
-| Backspace on an empty field, Esc, Cmd+[, mouse back button | Go back one page; Esc at the root closes |
-| Cmd+], mouse forward button | Open again the page you went back from |
-| Drag the search row, or Option-drag anywhere | Move the palette |
+| Backspace on an empty field, Esc, Cmd+[ (Ctrl+[ on Windows and Linux), mouse back button | Go back one page; Esc at the root closes |
+| Cmd+] (Ctrl+] on Windows and Linux), mouse forward button | Open again the page you went back from |
+| Drag the search row, or hold Option or Alt and drag anywhere | Move the palette |
 
-On pages the browser does not let extensions touch (`chrome://` pages, the Web Store, the PDF viewer) the palette opens in a small window of its own, centered over the browser window, instead of an overlay. That window closes on Esc, on a second press of the shortcut, or when it loses focus. Clicking the toolbar icon opens the same palette as a popup.
+On pages the browser does not let extensions touch (`chrome://` pages, the Web Store, the PDF viewer), and on pages served in a sandbox (raw.githubusercontent.com), the palette opens in a small window of its own, centered over the browser window, instead of an overlay. That window closes on Esc, on a second press of the shortcut, or when it loses focus, and it takes its own entry out of your browser history. Clicking the toolbar icon opens the same palette as a popup.
 
 The palette opens where you last left it. The overlay remembers its place as a share of the page, so it stays put when the browser is resized; the palette's own window remembers its offset from the browser window, and dragging its title bar counts too. The command "Reset palette position" puts both back in the center. The toolbar popup is placed by the browser and does not move.
 
@@ -53,18 +53,19 @@ The palette remembers which result you pick for what you typed, and ranks it hig
 - **It fades.** A pick loses half its weight every 30 days, so a result picked twice and then left alone gives up first place after about three weeks.
 - **Overall use counts a little.** A result you pick often, whatever you typed, gets a small bonus that never beats a clearly better text match.
 
-Pages are learned by address, so an open tab, a bookmark and a history entry for the same address share what was learned. The record holds the text you typed and the id or address of what you picked, at most 500 pairs, in the browser profile on this machine. Picks made from a private window are not recorded, nor are web searches, steps inside a command's page of choices, or a pick made when the palette cannot tell which tab it was opened from. The command "Clear learned ranking" deletes the record. Deleting browsing data, from the palette or in the browser, leaves the record in place; clear it separately.
+Pages are learned by address, so an open tab, a bookmark and a history entry for the same address share what was learned. The record holds the text you typed and the id or address of what you picked, at most 500 pairs, in the browser profile on this machine. Picks made from a private window, or of a tab in one, are not recorded, nor are web searches, steps inside a command's page of choices, or a pick made when the palette cannot tell which tab it was opened from. The command "Clear learned ranking" deletes the record. Deleting browsing data, from the palette or in the browser, leaves the record in place; clear it separately.
 
 ## What it reaches
 
-- **Tabs and windows:** switch, close, pin, mute, duplicate, reload, move to a new window, zoom, close others or duplicates, discard background tabs, merge windows.
+- **Tabs and windows:** switch, close, pin, mute, duplicate, reload, move to a new window, zoom, close others or duplicates, discard background tabs, merge windows (groups and pinned tabs are kept).
 - **Tab groups:** add to a group, ungroup, collapse or expand all, group by site.
 - **Chrome pages:** every settings section and the internal pages listed in `extension/src/catalog.js`.
 - **Your browser's own settings:** "Search Brave settings for …" (or Edge, Opera, Chrome) hands the text to the browser's own settings search, so settings only that browser has are found too. Its internal pages you have had open (`brave://rewards`, `edge://settings/...`) stay searchable afterwards under Visited.
-- **Bookmarks, history, Reading List, recently closed tabs:** search and open.
+- **Bookmarks, history, Reading List, recently closed tabs:** search and open. With nothing typed, the Bookmarks and History scopes list the most recent ones.
 - **Downloads:** show the latest file, open the folder, clear the list.
 - **Extensions:** turn others on or off, open their options.
-- **Privacy switches and per-site permissions:** read the live value and change it.
+- **Privacy switches and per-site permissions:** read the live value and change it. Chrome lets extensions turn its ad settings off but not on, so for those the palette opens Chrome's privacy settings instead.
+- **Web addresses:** type one (`example.com`, `localhost:3000`, `192.168.1.1`) to open it.
 - **Web search:** when nothing else fits, search the web with the browser's default search engine. The extension asks the browser to run the search and never learns which engine it is.
 - **Browsing data:** delete cache, cookies, history, download history or form data for a chosen time range.
 
@@ -98,9 +99,9 @@ npm test                      # unit tests, Node only
 cd e2e && npm ci && node run.mjs   # browser tests against the installed Chrome
 ```
 
-The browser tests start Chrome with a throwaway profile. Suites: `overlay`, `ui`, `window` (the fallback window on a `chrome://` page), `pages` (loads every catalogued `chrome://` URL), `idle` (waits 40 seconds, then checks the service worker has stopped) and `shots` (theme screenshots in `e2e/out/`). Pass suite names to run a subset.
+The browser tests start Chrome with a throwaway profile. Suites: `overlay`, `ui`, `window` (the fallback window on a `chrome://` page), `edges` (sandboxed, fullscreen and transformed pages, addresses, empty scopes, groups and windows), `pages` (loads every catalogued `chrome://` URL), `idle` (waits 40 seconds, then checks the service worker has stopped) and `shots` (theme screenshots in `e2e/out/`). Pass suite names to run a subset.
 
-Chrome grants `activeTab` only on a real key press, which automation cannot send to the shortcut handler. The overlay suite therefore loads a temporary copy of the extension with host access added and fires the command event directly; pressing the real shortcut is a manual check.
+Chrome grants `activeTab` only on a real key press, which automation cannot send to the shortcut handler. The overlay and edges suites therefore load a temporary copy of the extension with host access added and fire the command event directly; pressing the real shortcut is a manual check.
 
 ## First Chrome Web Store upload
 

@@ -3,6 +3,7 @@ import { arrange, cleanStore, emptyStore, keyOf, record } from './learn.js';
 import { PAGES, buildCommands, openTab, searchWeb, setHomeWindow, themeId } from './catalog.js';
 import { icon } from './icons.js';
 import { commandTab } from './origin.js';
+import { maybeFile, typedAddress } from './address.js';
 import { hasAccess } from './access.js';
 import { browserName, chromeSpelling, cleanVisited, rememberPages, settingsSearchUrl, visitedPages } from './browser.js';
 import { createForward, navDirection } from './history.js';
@@ -37,6 +38,8 @@ const SCOPE_KINDS = {
 };
 // The browser's own name (Brave, Edge, ...), for labels; empty when it does not say.
 const BROWSER_NAME = browserName(navigator.userAgentData?.brands, navigator.userAgent) || (navigator.brave ? 'Brave' : '');
+// Google Chrome's own page; no other browser has it.
+const BROWSER_PAGES = PAGES.filter((p) => p.url !== 'chrome://whats-new/' || BROWSER_NAME === 'Chrome');
 const KIND_LABEL = {
   tab: 'Tab',
   closed: 'Recently closed',
@@ -72,6 +75,20 @@ const state = {
 
 // ---- Opening and closing ------------------------------------------------
 
+// overlay.js asks the palette it framed two things: whether it is running,
+// answered at once, and whether it is closing, answered when it is. The token
+// is read here because authorized() takes it out of the address.
+const token = location.hash.slice(1);
+let leave;
+const leaving = new Promise((resolve) => (leave = resolve));
+if (surface === 'overlay' && token) {
+  chrome.runtime?.onMessage.addListener((message, sender, answer) => {
+    if (message?.palette !== token) return undefined;
+    (message.about === 'closing' ? leaving : Promise.resolve()).then(() => answer(true));
+    return true; // the answer comes later
+  });
+}
+
 // palette.html is web-accessible so the overlay can frame it, which also lets
 // any page frame it or open it in a tab. It renders in three cases only:
 //   overlay  the URL carries a one-time token the service worker stored for this key press
@@ -97,7 +114,7 @@ async function authorized() {
 }
 
 function close() {
-  if (surface === 'overlay') window.parent.postMessage('traveler:close', '*');
+  if (surface === 'overlay') leave();
   else window.close();
 }
 
@@ -116,6 +133,7 @@ function tabItem(t) {
     keywords: t.url,
     favicon: t.url,
     tabId: t.id,
+    incognito: t.incognito,
     current: t.id === state.tab?.id,
     run: async () => {
       await chrome.tabs.update(t.id, { active: true });
@@ -261,16 +279,43 @@ async function loadContext() {
   const visited = rememberPages(before, [...tabs, ...closed.map((s) => s.tab).filter(Boolean)]);
   if (visited !== before) chrome.storage.local.set({ visitedPages: visited }).catch(() => {});
   // A page that is open or in Recently closed already has a row of its own.
-  const listed = [...PAGES.map((p) => p.url), ...tabs.map((t) => t.url), ...closed.map((s) => s.tab?.url)].filter(Boolean);
+  const listed = [...BROWSER_PAGES.map((p) => p.url), ...tabs.map((t) => t.url), ...closed.map((s) => s.tab?.url)].filter(Boolean);
   state.visited = visitedPages(visited, listed).map(visitedItem);
 }
 
 function localItems() {
-  return [...(state.access ? [state.access] : []), ...(state.unset ? [state.unset] : []), ...state.tabs, ...state.commands, ...PAGES, ...state.visited, ...state.closed, ...state.reading];
+  return [...(state.access ? [state.access] : []), ...(state.unset ? [state.unset] : []), ...state.tabs, ...state.commands, ...BROWSER_PAGES, ...state.visited, ...state.closed, ...state.reading];
 }
 
 function inScope(item) {
   return state.scope === 'all' || SCOPE_KINDS[state.scope].includes(item.kind);
+}
+
+// What the Bookmarks and History scopes list before anything is typed.
+async function recentRows() {
+  const section = (name, items) => items.map((item) => ({ item, positions: [], section: name }));
+  if (state.scope === 'bookmarks') {
+    const added = (await chrome.bookmarks.getRecent(30).catch(() => [])).filter((b) => b.url);
+    return [
+      ...section('Recently added', added.map((b) => urlItem('bookmark', `bookmark:${b.id}`, b.title, b.url))),
+      ...section('Reading List', state.reading),
+    ];
+  }
+  return [...section('Recently closed', state.closed.slice(0, 8)), ...section('Recent history', await remoteItems(''))];
+}
+
+// The palette's own window is a page visit to the browser, so each opening
+// would leave a "Traveler" entry in the user's history. Take it out again.
+const OWN_PAGE = chrome.runtime.getURL('src/palette.html');
+const isOwnPage = (url = '') => url.startsWith(OWN_PAGE);
+async function keepOutOfHistory() {
+  const forget = (url) => chrome.history.deleteUrl({ url }).catch(() => {});
+  chrome.history.onVisited.addListener((visit) => {
+    if (isOwnPage(visit.url)) forget(visit.url);
+  });
+  // Entries recorded before the listener was there, and by earlier versions.
+  const found = await chrome.history.search({ text: 'palette.html', startTime: 0, maxResults: 1000 }).catch(() => []);
+  for (const visit of found) if (isOwnPage(visit.url)) forget(visit.url);
 }
 
 async function remoteItems(query) {
@@ -282,15 +327,14 @@ async function remoteItems(query) {
   ]);
   return [
     ...bookmarks.filter((b) => b.url).slice(0, 30).map((b) => urlItem('bookmark', `bookmark:${b.id}`, b.title, b.url)),
-    ...visits.map((v) => urlItem('history', `history:${v.id}`, v.title, v.url)),
+    ...visits.filter((v) => !isOwnPage(v.url)).map((v) => urlItem('history', `history:${v.id}`, v.title, v.url)),
   ];
 }
 
 function webItems(query) {
   const items = [];
-  const looksLikeUrl = /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(query) || /^https?:\/\//.test(query);
-  if (looksLikeUrl) {
-    const url = /^https?:\/\//.test(query) ? query : `https://${query}`;
+  const url = typedAddress(query);
+  if (url) {
     items.push({ id: 'web:open', kind: 'web', title: `Open ${query}`, icon: 'globe', run: () => openTab({ url }) });
   }
   items.push({
@@ -308,9 +352,9 @@ function webItems(query) {
 
 function dedupe(rows) {
   const seen = new Set();
-  const openUrls = new Set(state.tabs.map((t) => t.keywords));
+  const openUrls = new Set(rows.filter((r) => r.item.kind === 'tab').map((r) => r.item.keywords));
   return rows.filter(({ item }) => {
-    // An open tab already represents its URL; hide the history or bookmark twin.
+    // An open tab listed here already represents its URL; hide the history or bookmark twin.
     if ((item.kind === 'history' || item.kind === 'bookmark') && openUrls.has(item.keywords)) return false;
     const key = item.kind === 'tab' || item.kind === 'action' || item.kind === 'page' ? item.id : item.keywords || item.id;
     if (seen.has(key)) return false;
@@ -330,6 +374,15 @@ function refresh() {
     return;
   }
   const local = localItems().filter(inScope);
+  if (!query && (state.scope === 'bookmarks' || state.scope === 'history')) {
+    state.pending = recentRows().then((rows) => {
+      if (seq !== state.searchSeq) return;
+      state.pending = null;
+      setRows(dedupe(rows));
+    });
+    setRows([]);
+    return;
+  }
   if (!query) {
     setRows(emptyRows(local));
     return;
@@ -337,11 +390,14 @@ function refresh() {
   const bias = (item) => KIND_BIAS[item.kind] || 0;
   const localRows = rank(query, local, bias);
   const web = (state.scope === 'all' ? webItems(query) : state.scope === 'settings' ? [settingsSearchItem(query)] : []).map((item) => ({ item, positions: [] }));
-  // A typed address is most likely meant literally, so "Open" leads; the web search trails.
-  const head = web.filter((r) => r.item.id === 'web:open');
-  const tail = web.filter((r) => r.item.id !== 'web:open');
+  // A typed address is most likely meant literally, so "Open" leads, unless an
+  // open tab is a file of that name (readme.md). The web search trails.
+  const named = maybeFile(query) && state.tabs.some((t) => t.title.toLowerCase().split(/[\s/]+/).includes(query.toLowerCase()));
+  const head = named ? [] : web.filter((r) => r.item.id === 'web:open');
+  const tail = web.filter((r) => !head.includes(r));
+  const room = MAX_ROWS - head.length - tail.length;
   const learnedOrder = (rows) => arrange(dedupe(rows), learned, query, Date.now());
-  setRows([...head, ...learnedOrder(localRows), ...tail]);
+  setRows([...head, ...learnedOrder(localRows).slice(0, room), ...tail]);
   // Bookmarks and history come from Chrome's own indexes, asynchronously.
   state.pending = remoteItems(query).then((remote) => {
     if (seq !== state.searchSeq) return;
@@ -351,7 +407,7 @@ function refresh() {
     // resort: unless it was chosen, a real match takes the highlight from it.
     const activeId = onLastResort() ? undefined : state.rows[state.active]?.item.id;
     const merged = learnedOrder([...localRows, ...rank(query, remote, bias)].sort((a, b) => b.score - a.score));
-    setRows([...head, ...merged, ...tail], activeId);
+    setRows([...head, ...merged.slice(0, room), ...tail], activeId);
   });
 }
 
@@ -457,12 +513,19 @@ function rowElement(row, index) {
   return el;
 }
 
+function emptyText() {
+  if (state.stack.length) return 'Nothing here';
+  if (state.pending) return 'Loading…';
+  if (els.input.value.trim()) return 'No matches';
+  return { bookmarks: 'No bookmarks yet', history: 'No history yet' }[state.scope] || 'No matches';
+}
+
 function render() {
   els.list.replaceChildren();
   if (!state.rows.length) {
     const empty = document.createElement('div');
     empty.className = 'empty';
-    empty.textContent = state.stack.length ? 'Nothing here' : 'No matches';
+    empty.textContent = emptyText();
     els.list.append(empty);
     els.input.removeAttribute('aria-activedescendant');
     return;
@@ -882,6 +945,9 @@ async function closeTabRow(row) {
 // ---- Input --------------------------------------------------------------
 
 function onKeydown(event) {
+  // Enter, Escape and the arrows belong to the input method while it composes
+  // (Japanese, Chinese, Korean). 229 is the key press that ends a composition.
+  if (event.isComposing || event.keyCode === 229) return;
   const direction = navDirection(event);
   if (direction) {
     // Never the browser's own Back: in the overlay that would leave the page behind.
@@ -985,13 +1051,16 @@ function focusField(deadline = performance.now() + 1500) {
 }
 
 async function start() {
-  if (!(await authorized())) {
+  if (!(await authorized().catch(() => false))) {
     // Never leave an inert full-page frame over the tab.
     if (surface === 'overlay') close();
     return;
   }
   // Like Spotlight, the palette's own window goes away when focus leaves it.
-  if (surface === 'window') window.addEventListener('blur', close);
+  if (surface === 'window') {
+    window.addEventListener('blur', close);
+    keepOutOfHistory();
+  }
   $('search-icon').append(icon('search'));
   wire();
   wireDrag();

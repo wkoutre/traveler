@@ -1,6 +1,6 @@
 # Traveler Privacy Policy
 
-Last updated: November 20, 2026
+Last updated: January 2, 2027
 
 Traveler is a Chrome extension that opens a command palette (Cmd+K, or Ctrl+Shift+K on Windows and Linux) for searching your tabs, bookmarks, history and Chrome settings and running browser actions.
 
@@ -24,7 +24,7 @@ Kept in `chrome.storage.local`, on this computer only, never synced:
 - Where you last left the palette on screen.
 - The per-site permissions you changed from the palette, so a Reset can hand them back to Chrome.
 - Browser pages you had open: the address and title of your browser's own pages (such as `brave://rewards` or `chrome://settings/system`) seen open or recently closed, at most 150, so they stay searchable after you close them. Pages in private windows are never recorded. Web pages are never recorded here.
-- Learned ranking: the text you typed and the id or address of the result you picked, at most 500 pairs, so the palette can rank your usual picks first. Picks made in a private window are never recorded. The palette command "Clear learned ranking" deletes the record and the remembered browser pages.
+- Learned ranking: the text you typed and the id or address of the result you picked, at most 500 pairs, so the palette can rank your usual picks first. Picks made in a private window, or of a tab in one, are never recorded. The palette command "Clear learned ranking" deletes the record and the remembered browser pages.
 
 Removing the extension removes all of it.
 
@@ -36,7 +36,7 @@ Each permission is used only when you act in the palette:
 - Optional access to websites: asked for only if you choose it, on browsers that give the shortcut no access to the page (Dia). Used only to show the palette over the page when you press the shortcut; Traveler reads nothing from pages.
 - `storage`: your preferences, palette position and learned ranking, as above.
 - `tabs`, `tabGroups`: search, switch, close, pin, mute, move and group tabs.
-- `bookmarks`, `history`, `readingList`, `sessions`: search and open bookmarks, history, Reading List items and recently closed tabs.
+- `bookmarks`, `history`, `readingList`, `sessions`: search and open bookmarks, history, Reading List items and recently closed tabs. Where the palette opens in its own window, `history` also removes that window's own entry from your browser history.
 - `downloads`: show the latest download, open the downloads folder, clear the list.
 - `favicon`: show site icons from Chrome's local cache.
 - `management`: list your other extensions, turn them on or off and open their options.

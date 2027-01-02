@@ -146,6 +146,7 @@ test('rows that are not a stable thing are never learned', () => {
   assert.equal(keyOf({ id: 'web:search', kind: 'web', title: 'Search the web' }), null);
   assert.equal(keyOf({ id: 'confirm:yes', kind: 'action', title: 'Delete' }), null);
   assert.equal(keyOf({ id: 'closed:1', kind: 'closed', title: 'No address' }), null);
+  assert.equal(keyOf({ id: 'tab:1', kind: 'tab', title: 'Private', keywords: 'https://a.test/', incognito: true }), null);
   const store = emptyStore();
   assert.equal(record(store, 'q', null, T0), store);
   assert.equal(record(store, '   ', 'p.x', T0), store);

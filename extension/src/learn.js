@@ -60,8 +60,10 @@ export function normalize(query) {
 
 // What a pick is remembered as. A page is its address, so the open tab, the
 // bookmark and the history entry for one address share what was learned.
-// Rows with no lasting identity (web search, confirm steps) return null.
+// Rows with no lasting identity (web search, confirm steps) return null, and so
+// does a private tab, whose address is never written down.
 export function keyOf(item) {
+  if (item.incognito) return null;
   if (URL_KINDS.has(item.kind)) return item.keywords ? `url:${item.keywords}` : null;
   if (item.kind === 'page') return item.id;
   if (item.kind === 'action' && !item.id.startsWith('confirm:')) return item.id;

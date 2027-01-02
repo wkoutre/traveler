@@ -195,6 +195,14 @@ async function copy(text) {
   }
 }
 
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// The page of a command that has nothing to act on.
+const nothing = (title) => [action('confirm:none', title, 'check', '', { run: () => ({ pop: true }) })];
+
+// A title inside a sentence: lower case, except a name.
+const inSentence = (title) => (title === 'JavaScript' ? title : title.toLowerCase());
+
 function hostOf(url) {
   try {
     return new URL(url).hostname;
@@ -269,7 +277,8 @@ function tabCommands() {
     action('tabs.closeOthers', 'Close other tabs', 'close', 'only this', {
       children: async (c) => {
         const others = (await chrome.tabs.query({ windowId: c.tab.windowId })).filter((t) => t.id !== c.tab.id && !t.pinned);
-        return confirm(`Close ${others.length} other tabs`, 'Pinned tabs stay open', () =>
+        if (!others.length) return nothing('No other tabs to close');
+        return confirm(`Close ${count(others.length, 'other tab')}`, 'Pinned tabs stay open', () =>
           chrome.tabs.remove(others.map((t) => t.id)),
         );
       },
@@ -277,7 +286,8 @@ function tabCommands() {
     action('tabs.closeRight', 'Close tabs to the right', 'close', '', {
       children: async (c) => {
         const right = (await chrome.tabs.query({ windowId: c.tab.windowId })).filter((t) => t.index > c.tab.index);
-        return confirm(`Close ${right.length} tabs to the right`, '', () => chrome.tabs.remove(right.map((t) => t.id)));
+        if (!right.length) return nothing('No tabs to the right');
+        return confirm(`Close ${count(right.length, 'tab')} to the right`, '', () => chrome.tabs.remove(right.map((t) => t.id)));
       },
     }),
     action('tabs.closeDuplicates', 'Close duplicate tabs', 'close', 'dedupe same url', {
@@ -288,7 +298,8 @@ function tabCommands() {
           if (seen.has(t.url) && !t.active && !t.pinned) dupes.push(t.id);
           seen.add(t.url);
         }
-        return confirm(`Close ${dupes.length} duplicate ${dupes.length === 1 ? 'tab' : 'tabs'}`, 'Active and pinned tabs stay open', () =>
+        if (!dupes.length) return nothing('No duplicate tabs to close');
+        return confirm(`Close ${count(dupes.length, 'duplicate tab')}`, 'Active and pinned tabs stay open', () =>
           chrome.tabs.remove(dupes),
         );
       },
@@ -296,23 +307,23 @@ function tabCommands() {
     action('tabs.discard', 'Free memory: discard background tabs', 'bolt', 'sleep suspend unload ram', {
       run: async () => {
         const tabs = await chrome.tabs.query({ active: false, discarded: false });
-        let count = 0;
+        let done = 0;
         for (const t of tabs) {
           try {
             await chrome.tabs.discard(t.id);
-            count++;
+            done++;
           } catch {
             // Some tabs (playing audio, devtools open) refuse to discard.
           }
         }
-        return keep(`Discarded ${count} ${count === 1 ? 'tab' : 'tabs'}`);
+        return keep(`Discarded ${count(done, 'tab')}`);
       },
     }),
     action('group.add', 'Add tab to a group', 'layers', 'tab group move', {
       children: async (c) => {
         const groups = await chrome.tabGroups.query({ windowId: c.tab.windowId });
         return [
-          action('group.new', 'New group', 'layers', '', { run: () => chrome.tabs.group({ tabIds: c.tab.id }) }),
+          action('group.new', 'New group', 'layers', '', { run: () => newGroup(c, c.tab.id) }),
           ...groups.map((g) =>
             action(`group.to:${g.id}`, g.title || `Untitled ${g.color} group`, 'layers', g.color, {
               subtitle: g.color,
@@ -341,11 +352,11 @@ function tabCommands() {
         let made = 0;
         for (const [host, ids] of bySite) {
           if (ids.length < 2) continue;
-          const groupId = await chrome.tabs.group({ tabIds: ids });
+          const groupId = await newGroup(c, ids);
           await chrome.tabGroups.update(groupId, { title: host, color: GROUP_COLORS[made % GROUP_COLORS.length] });
           made++;
         }
-        return keep(`Made ${made} ${made === 1 ? 'group' : 'groups'}`);
+        return keep(`Made ${count(made, 'group')}`);
       },
     }),
     action('win.new', 'New window', 'window', 'open', { run: () => chrome.windows.create({}) }),
@@ -353,10 +364,23 @@ function tabCommands() {
       run: () => chrome.windows.create({ incognito: true }),
     }),
     action('win.merge', 'Merge all windows into this one', 'window', 'combine gather tabs', {
-      run: async (c) => {
-        const tabs = (await chrome.tabs.query({ windowType: 'normal' })).filter((t) => t.windowId !== c.tab.windowId);
-        if (tabs.length) await chrome.tabs.move(tabs.map((t) => t.id), { windowId: c.tab.windowId, index: -1 });
-        return keep(`Moved ${tabs.length} ${tabs.length === 1 ? 'tab' : 'tabs'}`);
+      children: async (c) => {
+        // Tabs cannot move between private and normal windows.
+        const find = async () => (await chrome.windows.getAll({ populate: true, windowTypes: ['normal'] })).filter(
+          (w) => w.id !== c.tab.windowId && w.incognito === Boolean(c.tab.incognito),
+        );
+        const others = await find();
+        const tabs = others.flatMap((w) => w.tabs);
+        if (!tabs.length) return nothing('No other windows to merge');
+        return confirm(
+          `Move ${count(tabs.length, 'tab')} from ${count(others.length, 'other window')} into this one`,
+          'Tab groups and pinned tabs stay as they are',
+          async () => {
+            const now = (await find()).flatMap((w) => w.tabs);
+            const moved = await moveTabs(now, c.tab.windowId);
+            return { reset: true, message: `Moved ${moved < now.length ? `${moved} of ` : ''}${count(now.length, 'tab')}` };
+          },
+        );
       },
     }),
     action('win.fullscreen', 'Toggle full screen', 'window', 'fullscreen maximize', {
@@ -370,11 +394,35 @@ function tabCommands() {
     }),
     action('win.close', 'Close window', 'close', 'quit', {
       children: async (c) => {
-        const count = (await chrome.tabs.query({ windowId: c.tab.windowId })).length;
-        return confirm(`Close this window and its ${count} tabs`, '', () => chrome.windows.remove(c.tab.windowId));
+        const tabs = (await chrome.tabs.query({ windowId: c.tab.windowId })).length;
+        return confirm(`Close this window and its ${tabs === 1 ? 'only tab' : count(tabs, 'tab')}`, '', () => chrome.windows.remove(c.tab.windowId));
       },
     }),
   ];
+}
+
+// A new group lands in the focused window unless told otherwise, and that is
+// the palette's own window when it opened in one.
+function newGroup(c, tabIds) {
+  return chrome.tabs.group({ tabIds, createProperties: { windowId: c.tab.windowId } });
+}
+
+// Appends tabs to a window and returns how many moved. A group moves whole, or
+// it would fall apart, and a pinned tab loses its pin on the way, so it is
+// pinned again. Everything is asked for at once, and the browser does it in
+// order, so a palette that closes meanwhile does not leave it half done.
+async function moveTabs(tabs, windowId) {
+  const end = { windowId, index: -1 };
+  const groups = new Map();
+  const moves = tabs.map((t) => {
+    if (t.groupId !== undefined && t.groupId !== -1) {
+      if (!groups.has(t.groupId)) groups.set(t.groupId, chrome.tabGroups.move(t.groupId, end));
+      return groups.get(t.groupId);
+    }
+    const move = chrome.tabs.move(t.id, end);
+    return t.pinned ? Promise.all([move, chrome.tabs.update(t.id, { pinned: true })]) : move;
+  });
+  return (await Promise.allSettled(moves)).filter((m) => m.status === 'fulfilled').length;
 }
 
 async function zoom(c, delta) {
@@ -387,14 +435,14 @@ async function zoom(c, delta) {
 async function setCollapsed(collapsed) {
   const groups = await chrome.tabGroups.query({});
   await Promise.all(groups.map((g) => chrome.tabGroups.update(g.id, { collapsed })));
-  return keep(`${collapsed ? 'Collapsed' : 'Expanded'} ${groups.length} ${groups.length === 1 ? 'group' : 'groups'}`);
+  return keep(`${collapsed ? 'Collapsed' : 'Expanded'} ${count(groups.length, 'group')}`);
 }
 
 // ---- Downloads ----------------------------------------------------------
 
 function downloadCommands() {
   return [
-    action('dl.showLast', 'Show latest download in Finder', 'download', 'reveal file recent', {
+    action('dl.showLast', 'Show latest download in its folder', 'download', 'reveal file recent finder explorer', {
       run: async () => {
         const [last] = await chrome.downloads.search({ limit: 1, orderBy: ['-startTime'] });
         if (!last) return keep('No downloads yet');
@@ -507,19 +555,23 @@ export const PRIVACY_SETTINGS = [
   ['network', 'networkPredictionEnabled', 'Preload pages'],
 ];
 
+// Chrome lets an extension turn these off and never on.
+const ONLY_OFF = ['topicsEnabled', 'fledgeEnabled', 'adMeasurementEnabled'];
+
 // Chrome keeps a value an extension sets until that extension clears it, and
 // shows the setting as controlled by the extension meanwhile. So when the
 // switch is already ours, let go first; set again only if the user's own
-// value is not the one wanted.
-export async function flipPrivacy(setting) {
+// value is not the one wanted. Returns the value the setting ends up with.
+export async function flipPrivacy(setting, { onlyOff = false } = {}) {
   const { value, levelOfControl } = await setting.get({});
   const target = !value;
   if (levelOfControl === 'controlled_by_this_extension') {
     await setting.clear({});
-    if ((await setting.get({})).value === target) return target;
+    const own = (await setting.get({})).value;
+    if (own === target || (onlyOff && target)) return own;
   }
   await setting.set({ value: target });
-  return target;
+  return (await setting.get({})).value;
 }
 
 function privacyCommand() {
@@ -532,16 +584,27 @@ function privacyCommand() {
         const { value, levelOfControl } = await setting.get({});
         const ours = levelOfControl === 'controlled_by_this_extension';
         const locked = !ours && levelOfControl !== 'controllable_by_this_extension';
+        const onlyOff = ONLY_OFF.includes(key);
+        const flip = (sentence) =>
+          confirm(sentence, '', async () => {
+            const now = await flipPrivacy(setting, { onlyOff });
+            return { pop: true, message: `${title} is ${now ? 'on' : 'off'}` };
+          });
         rows.push(
           action(`privacy.${key}`, title, 'shield', value ? 'on' : 'off', {
             subtitle: `${value ? 'On' : 'Off'}${locked ? ' · managed elsewhere' : ours ? ' · set by Traveler' : ''}`,
-            children: () =>
-              locked
-                ? [action('privacy.locked', 'This switch is controlled by policy or another extension', 'close', '', { run: () => ({ pop: true }) })]
-                : confirm(`Turn ${value ? 'off' : 'on'}: ${title}`, '', async () => {
-                    const now = await flipPrivacy(setting);
-                    return { pop: true, message: `${title} is ${now ? 'on' : 'off'}` };
-                  }),
+            children: () => {
+              if (locked) return [action('privacy.locked', 'This switch is controlled by policy or another extension', 'close', '', { run: () => ({ pop: true }) })];
+              if (!onlyOff || value) return flip(`Turn ${value ? 'off' : 'on'}: ${title}`);
+              if (ours) return flip(`Back to your own setting: ${title}`);
+              return [
+                action('privacy.chromeOnly', "Open the browser's privacy settings", 'gear', '', {
+                  subtitle: 'Extensions may turn this off, but not on',
+                  run: () => openTab({ url: 'chrome://settings/privacy' }),
+                }),
+                { id: 'confirm:no', kind: 'action', title: 'Cancel', icon: 'close', run: () => ({ pop: true }) },
+              ];
+            },
           }),
         );
       }
@@ -620,7 +683,7 @@ function siteSettingsCommand() {
               ...values
                 .filter((v) => v !== current)
                 .map((v) =>
-                  action(`site.${key}.${v}`, `${VALUE_LABEL[v]} ${title.toLowerCase()} on ${origin.hostname}`, 'check', '', {
+                  action(`site.${key}.${v}`, `${VALUE_LABEL[v]} ${inSentence(title)} on ${origin.hostname}`, 'check', '', {
                     danger: v === 'allow',
                     run: async () => {
                       await setSiteRule(key, pattern, v);
@@ -630,7 +693,7 @@ function siteSettingsCommand() {
                 ),
               ...(held
                 ? [
-                    action(`site.${key}.reset`, `Reset ${title.toLowerCase()} on ${origin.hostname} to Chrome's setting`, 'undo', '', {
+                    action(`site.${key}.reset`, `Reset ${inSentence(title)} on ${origin.hostname} to Chrome's setting`, 'undo', '', {
                       run: async () => {
                         await resetSiteRule(key, pattern);
                         return { pop: true, message: `${title}: reset` };
@@ -680,7 +743,7 @@ function paletteCommands() {
       }),
     ),
     action('palette.resetPosition', 'Reset palette position', 'palette', 'center move drag placement location default', {
-      subtitle: 'Drag the search row, or hold Option and drag anywhere, to move it',
+      subtitle: 'Drag the search row, or hold Option or Alt and drag anywhere, to move it',
       run: (c) => c.resetPosition(),
     }),
     action('palette.clearLearned', 'Clear learned ranking', 'palette', 'forget reset history picks frequent recent order memory', {
@@ -720,6 +783,7 @@ export const GUARDED = [
   'tabs.closeRight',
   'tabs.closeDuplicates',
   'win.close',
+  'win.merge',
   'dl.clear',
   'data.clear',
   'ext.manage',

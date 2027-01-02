@@ -5,10 +5,11 @@ Traveler (repo formerly `cmdk-chrome`) is a Cmd+K command palette for Chrome: MV
 ## Layout
 
 - `extension/src/background.js`: the service worker. One listener (`commands.onCommand`). Keep it that way: any other listener, alarm or content script adds idle cost.
-- `extension/src/overlay.js`: the function injected into the page. It is serialized by `chrome.scripting`, so it must stay self-contained.
+- `extension/src/overlay.js`: the function injected into the page. It is serialized by `chrome.scripting`, so it must stay self-contained. The frame sits in the top layer (a manual popover, or a modal dialog when the page has one open), above fullscreen elements and the page's own dialogs. Once the frame loads, the overlay asks it for an answer through `chrome.runtime`; a page sandbox that forbids scripts gives none, so the overlay removes itself and the palette opens in its own window. The palette asks to be closed the same way, never by a window message, which the page could see or stop.
 - `extension/src/palette.{html,js,css}`: the UI, shared by the overlay frame, the palette's own window (the fallback on pages that cannot be scripted), the toolbar popup and a plain tab (`?mode=`).
 - `extension/src/catalog.js`: every command and Chrome page, as data.
 - `extension/src/fuzzy.js`: the matcher. Pure, tested in Node.
+- `extension/src/address.js`: whether typed text is a web address. Pure, tested in Node.
 - `extension/src/position.js`: where the palette sits (default spot, clamping, saved values). Pure, tested in Node. Saved under `positionOverlay` and `positionWindow` in `chrome.storage.local`; only the palette page writes them, and the service worker only reads `positionWindow`.
 - `extension/src/learn.js`: learned ranking (what was picked for which typed text, and how that reorders results). Pure, tested in Node. Saved under `learned` in `chrome.storage.local`; only the palette page reads or writes it, and it never records a pick from a private window.
 - `extension/src/themes.css`: one token block per theme. `boot.js` applies the theme before first paint.

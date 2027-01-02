@@ -135,6 +135,100 @@ test('closing duplicate tabs asks first and keeps active and pinned tabs', async
   delete globalThis.chrome;
 });
 
+// Runs a command's choice page against a fake set of tabs and windows.
+const TAB = { id: 1, windowId: 10, index: 0 };
+async function choices(id, chrome, tab = TAB) {
+  globalThis.chrome = chrome;
+  return commands.find((c) => c.id === id).children({ tab });
+}
+const withTabs = (tabs) => ({ tabs: { query: async () => tabs, remove: async () => {} } });
+
+test('closing tabs counts them in words, and with none offers nothing to confirm', async () => {
+  const other = (id, more) => ({ id, windowId: 10, index: id, url: `https://${id}.test/`, pinned: false, ...more });
+  const first = async (id, tabs) => (await choices(id, withTabs(tabs)))[0];
+  assert.equal((await first('tabs.closeOthers', [TAB, other(2)])).title, 'Close 1 other tab');
+  assert.equal((await first('tabs.closeOthers', [TAB, other(2), other(3)])).title, 'Close 2 other tabs');
+  assert.equal((await first('tabs.closeRight', [TAB, other(2)])).title, 'Close 1 tab to the right');
+  assert.equal((await first('win.close', [TAB])).title, 'Close this window and its only tab');
+  assert.equal((await first('win.close', [TAB, other(2)])).title, 'Close this window and its 2 tabs');
+  for (const [id, title] of [
+    ['tabs.closeOthers', 'No other tabs to close'],
+    ['tabs.closeRight', 'No tabs to the right'],
+    ['tabs.closeDuplicates', 'No duplicate tabs to close'],
+  ]) {
+    const rows = await choices(id, withTabs([TAB, other(2, { pinned: true, index: -1 })]));
+    assert.deepEqual(rows.map((r) => r.title), [title]);
+    assert.equal(rows[0].danger, undefined);
+    assert.deepEqual(rows[0].run(), { pop: true });
+  }
+  delete globalThis.chrome;
+});
+
+test('merging windows asks first, keeps groups and pins, and never mixes in private windows', async () => {
+  const calls = [];
+  const windows = [
+    { id: 10, incognito: false, tabs: [TAB] },
+    {
+      id: 11,
+      incognito: false,
+      tabs: [
+        { id: 2, pinned: true, groupId: -1 },
+        { id: 3, pinned: false, groupId: 7 },
+        { id: 4, pinned: false, groupId: 7 },
+        { id: 5, pinned: false, groupId: -1 },
+      ],
+    },
+    { id: 12, incognito: true, tabs: [{ id: 6, pinned: false, groupId: -1 }] },
+  ];
+  const fake = (list) => ({
+    windows: { getAll: async () => list },
+    tabs: { move: async (...a) => calls.push(['tab', ...a]), update: async (...a) => calls.push(['update', ...a]) },
+    tabGroups: { move: async (...a) => calls.push(['group', ...a]) },
+  });
+  const [yes, no] = await choices('win.merge', fake(windows));
+  assert.equal(yes.title, 'Move 4 tabs from 1 other window into this one');
+  no.run();
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await yes.run(), { reset: true, message: 'Moved 4 tabs' });
+  const end = { windowId: 10, index: -1 };
+  assert.deepEqual(calls, [['tab', 2, end], ['update', 2, { pinned: true }], ['group', 7, end], ['tab', 5, end]]);
+  assert.deepEqual((await choices('win.merge', fake(windows.slice(0, 1)))).map((r) => r.title), ['No other windows to merge']);
+  delete globalThis.chrome;
+});
+
+test('a new tab group is made in the window of the tab, not the focused one', async () => {
+  const calls = [];
+  const [fresh] = await choices('group.add', {
+    tabGroups: { query: async () => [] },
+    tabs: { group: async (o) => calls.push(o) },
+  });
+  await fresh.run();
+  assert.deepEqual(calls, [{ tabIds: 1, createProperties: { windowId: 10 } }]);
+  delete globalThis.chrome;
+});
+
+test('an ad setting that is off is never offered to be turned on, which Chrome refuses', async () => {
+  const setting = (value, levelOfControl) => ({ get: async () => ({ value, levelOfControl }) });
+  const open = async (s) => {
+    const rows = await choices('privacy.toggles', { privacy: { websites: { topicsEnabled: s } } });
+    return (await rows[0].children()).map((r) => r.title);
+  };
+  assert.deepEqual(await open(setting(false, 'controllable_by_this_extension')), ["Open the browser's privacy settings", 'Cancel']);
+  assert.deepEqual(await open(setting(true, 'controllable_by_this_extension')), ['Turn off: Ad topics', 'Cancel']);
+  assert.deepEqual(await open(setting(false, 'controlled_by_this_extension')), ['Back to your own setting: Ad topics', 'Cancel']);
+  delete globalThis.chrome;
+});
+
+test('names keep their capitals inside a sentence', async () => {
+  const chrome = {
+    contentSettings: { javascript: { get: async () => ({ setting: 'allow' }) } },
+    storage: { local: { get: async () => ({}) } },
+  };
+  const rows = await choices('site.permissions', chrome, { ...TAB, url: 'https://a.test/' });
+  assert.equal(rows[0].children()[0].title, 'Block JavaScript on a.test');
+  delete globalThis.chrome;
+});
+
 // A fake chrome.types.ChromeSetting: the extension's value overrides the
 // user's until cleared, as Chrome documents.
 function fakeSetting(userValue) {
@@ -173,6 +267,16 @@ test('flipping keeps control only when the user\'s own value differs from the ta
   await flipPrivacy(setting);
   assert.equal((await setting.get()).value, false);
   assert.deepEqual(setting.calls, ['clear', 'set:false']);
+});
+
+test('letting go of an ad setting reports the value the user has, and turns nothing on', async () => {
+  for (const own of [true, false]) {
+    const setting = fakeSetting(own);
+    await setting.set({ value: false });
+    setting.calls.length = 0;
+    assert.equal(await flipPrivacy(setting, { onlyOff: true }), own);
+    assert.deepEqual(setting.calls, ['clear']);
+  }
 });
 
 function fakeSiteChrome() {

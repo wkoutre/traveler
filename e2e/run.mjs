@@ -1,7 +1,7 @@
 // Browser tests against the locally installed Chrome, in a throwaway profile.
 //
 //   cd e2e && npm ci && node run.mjs            all suites
-//   node run.mjs overlay ui window pages idle shots     chosen suites
+//   node run.mjs overlay ui window edges pages idle shots     chosen suites
 //
 // Chrome grants activeTab only on a real key press, which automation cannot
 // send to the browser's shortcut handler. The overlay suite therefore loads a
@@ -39,6 +39,9 @@ function testCopy() {
   return dir;
 }
 
+// Pages the edges suite makes up, served by number: { title, csp?, style? }.
+const madePages = [];
+
 function startServer() {
   const server = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html');
@@ -47,6 +50,12 @@ function startServer() {
         'Content-Security-Policy',
         "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'none'",
       );
+    }
+    const made = madePages[Number(req.url.match(/^\/made\/(\d+)$/)?.[1])];
+    if (made) {
+      if (made.csp) res.setHeader('Content-Security-Policy', made.csp);
+      return res.end(`<!doctype html><title>${made.title}</title><style>${made.style || ''}</style>
+        <dialog id="modal"><input id="inmodal"></dialog><div id="video" style="background:#e8590c">A video</div><input id="field">`);
     }
     res.end(`<!doctype html><title>Test page ${req.url.replace(/[<>&"']/g, '')}</title>
       <body style="margin:0;font:16px/1.5 -apple-system,sans-serif;background:${req.url.includes('dark') ? '#111;color:#eee' : '#fff'}">
@@ -57,6 +66,10 @@ function startServer() {
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
+
+// Emulating two device pixels per point gives a frame from another site (the
+// overlay) half the page's size in Chrome 159, so those suites use one.
+const ONE_TO_ONE = { width: 1280, height: 800, deviceScaleFactor: 1 };
 
 async function launch(extensionDir, opts = {}) {
   const browser = await puppeteer.launch({
@@ -118,6 +131,17 @@ async function drag(page, from, dx, dy, steps = 4) {
 }
 const stored = (sw, key) => sw.evaluate(async (key) => (await chrome.storage.local.get(key))[key] ?? null, key);
 
+// The overlay goes away on the press, and now and then Chrome then never answers
+// for the key, so the press is not waited for. The checks say what it did.
+async function escape(page) {
+  page.keyboard.press('Escape').catch(() => {});
+  await sleep(250);
+}
+async function clickAway(page, x, y) {
+  page.mouse.click(x, y).catch(() => {});
+  await sleep(250);
+}
+
 async function type(page, frame, text) {
   await frame.$eval('#input', (el) => {
     el.value = '';
@@ -130,7 +154,7 @@ async function type(page, frame, text) {
 // ---- Overlay on a real page ---------------------------------------------
 async function overlaySuite(server) {
   const base = `http://localhost:${server.address().port}`;
-  const { browser, id } = await launch(testCopy());
+  const { browser, id } = await launch(testCopy(), { defaultViewport: ONE_TO_ONE });
   const sw = await worker(browser, id);
   const page = await browser.newPage();
   await page.goto(`${base}/strict`);
@@ -158,7 +182,7 @@ async function overlaySuite(server) {
   await fire(sw);
   frame = await paletteFrame(page, id);
   await frame.waitForSelector('.row');
-  await page.keyboard.press('Escape');
+  await escape(page);
   await sleep(150);
   check('Escape closes the overlay', !(await hostExists(page)));
   check('focus returns to the field that had it', (await page.evaluate(() => document.activeElement?.id)) === 'field');
@@ -168,7 +192,7 @@ async function overlaySuite(server) {
   check('a command fired without a tab (as Dia does) still opens the overlay', Boolean(frame));
   if (frame) {
     await frame.waitForSelector('.row');
-    await page.keyboard.press('Escape');
+    await escape(page);
     await sleep(150);
   }
 
@@ -183,7 +207,7 @@ async function overlaySuite(server) {
   frame = await paletteFrame(page, id);
   await frame.waitForSelector('.row');
   await sleep(400); // let the compositor learn the new frame's hit region before clicking
-  await page.mouse.click(20, 20);
+  await clickAway(page, 20, 20);
   await sleep(150);
   check('clicking outside the panel closes', !(await hostExists(page)));
 
@@ -202,7 +226,7 @@ async function overlaySuite(server) {
   check('and the new position is saved', Math.abs(savedOverlay.x - (264 + 320) / 1280) < 0.002 && Math.abs(savedOverlay.y - 250 / 800) < 0.002, JSON.stringify(savedOverlay));
   check('a drag does not close the overlay', await hostExists(page));
   await page.screenshot({ path: path.join(outDir, 'overlay-moved.png') });
-  await page.keyboard.press('Escape');
+  await escape(page);
   await sleep(150);
   await sw.evaluate(() => chrome.storage.local.remove('positionOverlay'));
 
@@ -234,7 +258,7 @@ async function overlaySuite(server) {
   frame = await paletteFrame(page, id);
   check('a page-planted element with the overlay id does not block opening', Boolean(frame));
   await frame.waitForSelector('.row');
-  await page.keyboard.press('Escape');
+  await escape(page);
   await sleep(150);
   check('and closing still works', !(await paletteFrame(page, id, 200)));
 
@@ -249,7 +273,7 @@ async function overlaySuite(server) {
   check('after the page removes the overlay, the next press opens it again', Boolean(frame));
   if (frame) {
     await frame.waitForSelector('.row');
-    await page.keyboard.press('Escape');
+    await escape(page);
     await sleep(150);
   }
 
@@ -301,7 +325,7 @@ async function shots(browser, id, sw, base) {
       await frame.waitForSelector('.row');
       await sleep(350);
       if (pass === 0) {
-        await page.keyboard.press('Escape');
+        await escape(page);
         await sleep(150);
         continue;
       }
@@ -317,10 +341,10 @@ async function shots(browser, id, sw, base) {
       await page.keyboard.press('Enter');
       await sleep(200);
       await page.screenshot({ path: path.join(outDir, `${slug}-confirm.png`) });
-      await page.keyboard.press('Escape');
-      await page.keyboard.press('Escape');
-      await page.keyboard.press('Escape');
-      await page.keyboard.press('Escape');
+      await escape(page);
+      await escape(page);
+      await escape(page);
+      await escape(page);
       await sleep(150);
     }
   }
@@ -918,12 +942,199 @@ async function windowSuite(server) {
   await browser.close();
 }
 
+// ---- Unusual pages, private tabs, other windows, empty scopes ------------
+async function edgesSuite(server) {
+  const base = `http://localhost:${server.address().port}`;
+  const { browser, id } = await launch(testCopy(), { args: ['--screen-info={1920x1200}'], defaultViewport: ONE_TO_ONE });
+  const sw = await worker(browser, id);
+  const page = await browser.newPage();
+  const site = (title, more = {}) => `${base}/made/${madePages.push({ title, ...more }) - 1}`;
+  const popups = () => sw.evaluate(async () => (await chrome.windows.getAll()).filter((w) => w.type === 'popup').map((w) => w.id));
+  const closePopups = async () => {
+    for (const win of await popups()) await sw.evaluate((w) => chrome.windows.remove(w), win);
+  };
+  const open = async () => {
+    await fire(sw);
+    const frame = await paletteFrame(page, id);
+    await frame?.waitForSelector('.row');
+    return frame;
+  };
+  // What a click in the middle of the palette's search field would reach.
+  const onTop = () => page.evaluate(() => document.elementFromPoint(640, 140)?.id);
+
+  for (const csp of ['sandbox', 'sandbox allow-scripts', 'sandbox allow-same-origin']) {
+    await page.goto(site('Raw file', { csp }));
+    await page.bringToFront();
+    await fire(sw);
+    await sleep(500);
+    check(`on a page with "${csp}" nothing is left over the page`, (await sw.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ url: 'http://localhost/*' });
+      const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => Boolean(document.getElementById('__traveler_host__')) });
+      return result;
+    })) === false);
+    check('and the palette opens in its own window', (await popups()).length === 1);
+    await closePopups();
+  }
+  const tokens = await sw.evaluate(async () => Object.keys(await chrome.storage.session.get()).filter((k) => k.startsWith('overlay:')));
+  check('and no unused token is left behind', tokens.length === 0, tokens.join());
+
+  await page.goto(site('Modal dialog'));
+  await page.bringToFront();
+  await page.evaluate(() => document.getElementById('modal').showModal());
+  let frame = await open();
+  check("over a page's modal dialog the palette is on top", (await onTop()) === '__traveler_host__', await onTop());
+  await type(page, frame, 'zoom in');
+  check('and takes typing', (await activeTitle(frame)) === 'Zoom in');
+  const row = await center(frame, '.row');
+  await page.mouse.click(row.x, row.y);
+  await sleep(300);
+  check('and clicks', /^Zoom \d+%$/.test(await frame.$eval('#status', (e) => e.textContent)));
+  await sw.evaluate(async () => chrome.tabs.setZoom((await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].id, 0));
+  await fire(sw);
+  await sleep(200);
+
+  await page.goto(site('Fullscreen'));
+  await page.evaluate(() => document.getElementById('field').addEventListener('click', () => document.getElementById('video').requestFullscreen()));
+  await page.click('#field');
+  await sleep(600);
+  check('test setup: the page is showing an element fullscreen', await page.evaluate(() => document.fullscreenElement?.id === 'video'));
+  await open();
+  check('over a fullscreen video the palette is on top', (await onTop()) === '__traveler_host__', await onTop());
+  await fire(sw);
+  await page.evaluate(() => document.exitFullscreen());
+  await sleep(300);
+
+  await page.goto(site('Transformed', { style: 'html{transform:translateZ(0)} body{height:4000px}' }));
+  await page.evaluate(() => scrollTo(0, 900));
+  frame = await open();
+  check('on a scrolled page with a transform the palette is on screen', (await onTop()) === '__traveler_host__' && (await frame.evaluate(() => innerHeight)) === 800, `${await onTop()} ${await frame.evaluate(() => innerHeight)}`);
+
+  await fire(sw);
+  await page.goto(site('Menu.com'));
+  await page.evaluate(() => {
+    const menu = Object.assign(document.createElement('div'), { id: 'menu', popover: 'auto', textContent: 'A menu' });
+    document.body.append(menu);
+    menu.showPopover();
+    addEventListener('message', (event) => event.stopImmediatePropagation());
+  });
+  frame = await open();
+  check('a menu the page has open stays open under the palette', (await page.evaluate(() => document.getElementById('menu').matches(':popover-open'))) && (await onTop()) === '__traveler_host__');
+  check('a page that stops message events still gets the palette over it', (await hostExists(page)) && (await popups()).length === 0);
+  await sleep(400); // as above: the new frame's hit region
+  await clickAway(page, 5, 790);
+  await sleep(200);
+  check('and it still closes', !(await hostExists(page)));
+  frame = await open();
+
+  // Input methods: Enter ends the composition and must not run a row.
+  await type(page, frame, '');
+  const cdp = await page.createCDPSession();
+  const enter = (init) => frame.evaluate((init) => document.getElementById('input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init })), init);
+  check('Enter that ends an input method composition is left alone', (await enter({ isComposing: true })) && (await enter({ keyCode: 229 })) && (await hostExists(page)));
+  await cdp.detach();
+
+  // Addresses.
+  const withTitles = async (text) => {
+    await type(page, frame, text);
+    return titles(frame);
+  };
+  check('localhost with a port can be opened', (await withTitles('localhost:3000'))[0] === 'Open localhost:3000');
+  check('an address opens even when an open tab has it in its name', (await withTitles('enu.com'))[0] === 'Open enu.com');
+  check('a version number is not offered as an address', !(await withTitles('v1.2')).includes('Open v1.2'));
+  await fire(sw);
+  const readme = await browser.newPage();
+  await readme.goto(site('README.md - notes'));
+  await page.bringToFront();
+  frame = await open();
+  const named = await withTitles('readme.md');
+  check('an open tab with the typed name comes before opening it as an address', named[0] === 'README.md - notes' && named.includes('Open readme.md'), named.slice(0, 3).join(' | '));
+
+  // The bookmark of an open page: hidden only while the tab itself is listed.
+  await sw.evaluate((url) => chrome.bookmarks.create({ title: 'Yodel almanac', url }), readme.url());
+  check('the bookmark of an open page is found by its own name', (await withTitles('yodel almanac'))[0] === 'Yodel almanac', (await titles(frame)).join(' | '));
+  const scope = async (name) => {
+    await type(page, frame, '');
+    const pill = await frame.evaluateHandle((name) => [...document.querySelectorAll('.pill')].find((e) => e.textContent === name), name);
+    await pill.click();
+    await sleep(300);
+    return frame.$$eval('.section, .row .title', (els) => els.map((e) => e.textContent));
+  };
+  const marks = await scope('Bookmarks');
+  check('the Bookmarks scope lists recent bookmarks before anything is typed', marks[0] === 'Recently added' && marks[1] === 'Yodel almanac', marks.join(' | '));
+  const past = await scope('History');
+  check('the History scope lists recent history before anything is typed', past.includes('Recent history') && past.includes('README.md - notes'), past.slice(0, 6).join(' | '));
+  await page.screenshot({ path: path.join(outDir, 'history-scope.png') });
+  await fire(sw);
+
+  // From the palette's own window: groups land with the tab, and history stays clean.
+  const fromWindow = async (text) => {
+    await fire(sw);
+    const target = await browser.waitForTarget((t) => t.url().startsWith(`chrome-extension://${id}/src/palette.html?mode=window`), { timeout: 3000 });
+    const palette = await target.page();
+    await palette.waitForSelector('.row');
+    await type(palette, palette.mainFrame(), text);
+    return palette;
+  };
+  const version = await browser.newPage();
+  await version.goto('chrome://version/');
+  await version.bringToFront();
+  let palette = await fromWindow('add tab to a group');
+  await palette.keyboard.press('Enter');
+  await sleep(200);
+  await palette.keyboard.press('Enter').catch(() => {});
+  await sleep(500);
+  const grouped = await sw.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ url: 'chrome://version/' });
+    const win = await chrome.windows.get(tab.windowId);
+    return { grouped: tab.groupId !== -1, type: win.type };
+  });
+  check("a group made from the palette's own window stays in the browser window", grouped.grouped && grouped.type === 'normal', JSON.stringify(grouped));
+
+  // Merge: a second window with a pinned tab and a named group.
+  await sw.evaluate(async (urls) => {
+    const win = await chrome.windows.create({ url: urls, focused: false });
+    await chrome.tabs.update(win.tabs[0].id, { pinned: true });
+    const group = await chrome.tabs.group({ tabIds: [win.tabs[1].id, win.tabs[2].id], createProperties: { windowId: win.id } });
+    await chrome.tabGroups.update(group, { title: 'Trip', color: 'green' });
+  }, ['Pinned', 'Flights', 'Hotels', 'Loose'].map((t) => site(t)));
+  await version.bringToFront();
+  palette = await fromWindow('merge all windows');
+  await palette.keyboard.press('Enter');
+  await sleep(300);
+  const ask = (await titles(palette.mainFrame()))[0];
+  check('merging windows asks first', /^Move 4 tabs from 1 other window into this one$/.test(ask), ask);
+  await palette.screenshot({ path: path.join(outDir, 'merge-confirm.png') });
+  await palette.keyboard.press('Enter').catch(() => {});
+  await sleep(900);
+  const merged = await sw.evaluate(async () => {
+    const tabs = await chrome.tabs.query({ windowType: 'normal' });
+    const byTitle = (t) => tabs.find((x) => x.title === t);
+    const group = await chrome.tabGroups.get(byTitle('Flights').groupId).catch(() => null);
+    return {
+      windows: new Set(tabs.map((t) => t.windowId)).size,
+      pinned: byTitle('Pinned').pinned,
+      group: group?.title,
+      together: byTitle('Flights').groupId === byTitle('Hotels').groupId,
+      loose: byTitle('Loose').groupId,
+    };
+  });
+  check('and keeps pinned tabs and tab groups', merged.windows === 1 && merged.pinned && merged.group === 'Trip' && merged.together && merged.loose === -1, JSON.stringify(merged));
+  await closePopups();
+  await sleep(300);
+  const own = await sw.evaluate(async () => (await chrome.history.search({ text: '', startTime: 0, maxResults: 1000 })).filter((v) => v.url.startsWith(chrome.runtime.getURL(''))).length);
+  check("the palette's window leaves nothing in history", own === 0, `${own} entries`);
+  await browser.close();
+}
+
 // ---- Every catalogued chrome:// page exists in this Chrome ---------------
 async function pagesSuite() {
   const { browser } = await launch(path.join(here, '../extension'));
   const page = await browser.newPage();
   const bad = [];
+  // What's New comes with Google Chrome only; the palette shows it only there.
+  const branded = await page.evaluate(() => navigator.userAgentData?.brands.some((b) => b.brand === 'Google Chrome')).catch(() => true);
   for (const entry of PAGES) {
+    if (entry.url === 'chrome://whats-new/' && !branded) continue;
     let problem = '';
     try {
       await page.goto(entry.url, { waitUntil: 'domcontentloaded', timeout: 8000 });
@@ -969,6 +1180,7 @@ try {
   if (want('overlay')) await overlaySuite(server);
   if (want('ui')) await uiSuite(server);
   if (want('window')) await windowSuite(server);
+  if (want('edges')) await edgesSuite(server);
   if (want('pages')) await pagesSuite();
   if (want('idle')) await idleSuite(server);
 } finally {

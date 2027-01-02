@@ -13,7 +13,7 @@ function fakeApi(inject) {
   return {
     stored,
     runtime: { getURL: (p) => `chrome-extension://abc/${p}` },
-    storage: { session: { set: async (o) => Object.assign(stored, o) } },
+    storage: { session: { set: async (o) => Object.assign(stored, o), remove: async (k) => delete stored[k] } },
     scripting: { executeScript: inject },
   };
 }
@@ -35,6 +35,15 @@ test('the overlay frame carries a one-time token stored for this press', async (
   const token = args.args[0].split('#')[1];
   assert.equal(api.stored[`overlay:${token}`], true);
   assert.equal(args.target.tabId, 7);
+});
+
+test('a press that opened no palette leaves no token behind', async () => {
+  const outcomes = [async () => [{ result: 'closed' }], async () => [{ result: 'failed' }], async () => { throw new Error(GALLERY); }];
+  for (const inject of outcomes) {
+    const api = fakeApi(inject);
+    await openOverlay({ id: 1, url: 'https://a.test/' }, api);
+    assert.deepEqual(api.stored, {});
+  }
 });
 
 test('a web page the key press got no access to (Dia) is told apart from one that cannot be scripted', async () => {
